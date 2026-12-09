@@ -53,6 +53,14 @@ Registry clients use these same schemes:
 
 JWT tokens must be generated through the authenticated web UI. See the [Token Management](#token-management) section for details.
 
+#### Publisher API (`/api/v1/publisher/**`)
+- Requires the `artifacts:publish` scope.
+- The token may be sent as `Authorization: Bearer <jwt>` or with the `UserToken`
+  scheme that `central-publishing-maven-plugin` sends:
+  `Authorization: UserToken base64(<username>:<jwt>)`. The username is ignored.
+- The `orgId` and `userId` query parameters the plugin appends are accepted and
+  ignored.
+
 ### Endpoints Without Authentication
 
 The following endpoints are accessible without authentication:
@@ -432,6 +440,67 @@ The generated JWT token includes:
 - This endpoint requires USER role authentication (not just any authentication)
 - JWT tokens cannot be used to generate new JWT tokens - only session-based authentication is accepted
 - It is recommended to use the web UI at `/token` to generate tokens rather than calling this API directly
+
+---
+
+## Publishing to Maven Central
+
+Kagami accepts deployments from `central-publishing-maven-plugin` and forwards them to
+the Sonatype Central Portal with server-side credentials. Point `centralBaseUrl` at
+Kagami and use a Kagami token, not the Central user token:
+
+```xml
+<plugin>
+  <groupId>org.sonatype.central</groupId>
+  <artifactId>central-publishing-maven-plugin</artifactId>
+  <version>...</version>
+  <extensions>true</extensions>
+  <configuration>
+    <centralBaseUrl>https://kagami.example.com</centralBaseUrl>
+    <publishingServerId>kagami</publishingServerId>
+    <waitUntil>uploaded</waitUntil>
+  </configuration>
+</plugin>
+```
+
+```xml
+<server>
+  <id>kagami</id>
+  <username>ci</username>
+  <password>${env.KAGAMI_PUBLISH_TOKEN}</password>
+</server>
+```
+
+`waitUntil=uploaded` makes the build return as soon as Kagami has stored the bundle.
+Kagami then uploads, validates and publishes asynchronously, retrying `429` and `503`
+with backoff.
+
+### POST /api/v1/publisher/upload
+Multipart upload with the part name `bundle` and the query parameters `name` and
+`publishingType`. Returns `201` with the job id as plain text.
+
+### POST /api/v1/publisher/status?id={id}
+Returns the deployment status in the Central shape:
+`deploymentId`, `deploymentName`, `deploymentState`, `purls`, `errors`, `warnings`.
+`deploymentState` is one of `PENDING`, `VALIDATING`, `VALIDATED`, `PUBLISHING`,
+`PUBLISHED` or `FAILED`.
+
+### GET /api/v1/publisher/published?namespace={group}&name={artifact}&version={version}
+Returns `{"published": true|false}`.
+
+### POST /api/v1/publisher/deployment/{id}
+Publishes a validated deployment.
+
+### DELETE /api/v1/publisher/deployment/{id}
+Deletes an unpublished deployment.
+
+A bundle is identified by its SHA-256, so uploading the same bundle again returns the
+same job. When a newer bundle contains every coordinate of an older job that has not
+started publishing, the older job is superseded and reports `FAILED` with a
+`superseded` error. Overlapping but not containing coordinate sets, and coordinates
+that are already published, are rejected with `409`.
+
+See [publisher-proxy.md](publisher-proxy.md) for the full design.
 
 ---
 

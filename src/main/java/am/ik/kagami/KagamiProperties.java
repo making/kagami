@@ -36,7 +36,7 @@ import org.springframework.util.unit.DataSize;
 public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<String, Repository> repositories,
 		@Nullable Proxy proxy, @DefaultValue Jwt jwt, @DefaultValue Authentication authentication,
 		@DefaultValue Rbac rbac, @DefaultValue SigstoreConfig sigstore, @DefaultValue UpstreamConfig upstream,
-		@DefaultValue MetadataCacheConfig metadataCache) {
+		@DefaultValue MetadataCacheConfig metadataCache, @DefaultValue Publish publish) {
 
 	public static Builder builder() {
 		return new Builder();
@@ -62,7 +62,14 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 
 		@Nullable private MetadataCacheConfig metadataCache;
 
+		@Nullable private Publish publish;
+
 		private Builder() {
+		}
+
+		public Builder publish(@Nullable Publish publish) {
+			this.publish = publish;
+			return this;
 		}
 
 		public Builder upstream(@Nullable UpstreamConfig upstream) {
@@ -123,7 +130,8 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 									Duration.ofSeconds(30), List.of())),
 					Objects.requireNonNullElseGet(this.metadataCache,
 							() -> new MetadataCacheConfig(Duration.ofMinutes(5), Duration.ofHours(1), 256,
-									DataSize.ofMegabytes(10))));
+									DataSize.ofMegabytes(10))),
+					Objects.requireNonNullElseGet(this.publish, Publish::disabled));
 		}
 
 	}
@@ -864,6 +872,155 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 	 */
 	public record Mappings(@DefaultValue Map<String, List<String>> users,
 			@DefaultValue Map<String, List<String>> groups) {
+	}
+
+	/**
+	 * Settings of the transparent publisher proxy that forwards deployments to an
+	 * upstream registry such as the Sonatype Central Portal.
+	 *
+	 * @param targets the publish targets by id; the first entry receives every upload
+	 * because the client protocol has no target selector. An empty map disables the
+	 * publisher endpoints
+	 * @param pollInterval how often the upstream deployment status is polled; defaults to
+	 * 5 seconds
+	 * @param waitTimeout how long a single status wait may run before the worker
+	 * reschedules it; defaults to 30 minutes
+	 * @param cleanupInterval how often completed bundles and failed jobs past their
+	 * retention are purged; defaults to 1 hour
+	 */
+	public record Publish(@DefaultValue Map<String, PublishTarget> targets, @DefaultValue("5s") Duration pollInterval,
+			@DefaultValue("30m") Duration waitTimeout, @DefaultValue("1h") Duration cleanupInterval) {
+
+		public Publish {
+			targets = targets == null ? Map.of() : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(targets));
+			Objects.requireNonNull(pollInterval, "pollInterval is required");
+			Objects.requireNonNull(waitTimeout, "waitTimeout is required");
+			Objects.requireNonNull(cleanupInterval, "cleanupInterval is required");
+			if (pollInterval.isNegative() || pollInterval.isZero()) {
+				throw new IllegalArgumentException("pollInterval must be positive");
+			}
+			if (waitTimeout.isNegative() || waitTimeout.isZero()) {
+				throw new IllegalArgumentException("waitTimeout must be positive");
+			}
+			if (cleanupInterval.isNegative() || cleanupInterval.isZero()) {
+				throw new IllegalArgumentException("cleanupInterval must be positive");
+			}
+		}
+
+		/**
+		 * A disabled publisher configuration.
+		 * @return the configuration with no target
+		 */
+		public static Publish disabled() {
+			return new Publish(Map.of(), Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofHours(1));
+		}
+
+		/**
+		 * Whether at least one publish target is configured.
+		 * @return {@code true} if the publisher endpoints are available
+		 */
+		public boolean enabled() {
+			return !this.targets.isEmpty();
+		}
+
+	}
+
+	/**
+	 * A single upstream publishing target.
+	 *
+	 * @param baseUrl the upstream base URL, e.g. {@code https://central.sonatype.com}
+	 * @param username the upstream user name
+	 * @param token the upstream user token
+	 * @param allowedNamespaces the group ID prefixes this target accepts; an empty list
+	 * accepts every namespace
+	 * @param rate the outbound rate limit
+	 * @param retry the retry policy for {@code 429} and {@code 503}
+	 * @param autoPublish whether a validated deployment is published automatically;
+	 * defaults to {@code true}
+	 * @param supersede the supersede mode; only {@code superset-only} is supported
+	 * @param retention the retention policy of temporary bundles
+	 */
+	public record PublishTarget(String baseUrl, String username, String token,
+			@DefaultValue List<String> allowedNamespaces, @DefaultValue PublishRate rate,
+			@DefaultValue PublishRetry retry, @DefaultValue("true") boolean autoPublish,
+			@DefaultValue("superset-only") String supersede, @DefaultValue PublishRetention retention) {
+
+		public PublishTarget {
+			Objects.requireNonNull(baseUrl, "baseUrl is required");
+			Objects.requireNonNull(username, "username is required");
+			Objects.requireNonNull(token, "token is required");
+			allowedNamespaces = allowedNamespaces == null ? List.of() : List.copyOf(allowedNamespaces);
+			Objects.requireNonNull(rate, "rate is required");
+			Objects.requireNonNull(retry, "retry is required");
+			Objects.requireNonNull(supersede, "supersede is required");
+			Objects.requireNonNull(retention, "retention is required");
+			if (!"superset-only".equals(supersede)) {
+				throw new IllegalArgumentException("Only the superset-only supersede mode is supported");
+			}
+		}
+
+	}
+
+	/**
+	 * The outbound rate limit of a publish target.
+	 *
+	 * @param permitsPerMinute the sustained request rate; defaults to 10
+	 * @param burst the number of requests that may pass without waiting; defaults to 2
+	 */
+	public record PublishRate(@DefaultValue("10") int permitsPerMinute, @DefaultValue("2") int burst) {
+
+		public PublishRate {
+			if (permitsPerMinute < 1) {
+				throw new IllegalArgumentException("permitsPerMinute must be at least 1");
+			}
+			if (burst < 1) {
+				throw new IllegalArgumentException("burst must be at least 1");
+			}
+		}
+
+	}
+
+	/**
+	 * The retry policy for {@code 429} and {@code 503} responses.
+	 *
+	 * @param maxAttempts the maximum number of upstream attempts per job; defaults to 20
+	 * @param initialDelay the first backoff delay; defaults to 30 seconds
+	 * @param maxDelay the maximum backoff delay; defaults to 30 minutes
+	 */
+	public record PublishRetry(@DefaultValue("20") int maxAttempts, @DefaultValue("30s") Duration initialDelay,
+			@DefaultValue("30m") Duration maxDelay) {
+
+		public PublishRetry {
+			Objects.requireNonNull(initialDelay, "initialDelay is required");
+			Objects.requireNonNull(maxDelay, "maxDelay is required");
+			if (maxAttempts < 1) {
+				throw new IllegalArgumentException("maxAttempts must be at least 1");
+			}
+			if (initialDelay.isNegative() || initialDelay.isZero()) {
+				throw new IllegalArgumentException("initialDelay must be positive");
+			}
+			if (maxDelay.compareTo(initialDelay) < 0) {
+				throw new IllegalArgumentException("maxDelay must not be shorter than initialDelay");
+			}
+		}
+
+	}
+
+	/**
+	 * Retention of temporary bundles kept by the publisher proxy.
+	 *
+	 * @param failedBundles how long the bundle of a permanently failed job is kept for
+	 * inspection; defaults to 7 days
+	 */
+	public record PublishRetention(@DefaultValue("7d") Duration failedBundles) {
+
+		public PublishRetention {
+			Objects.requireNonNull(failedBundles, "failedBundles is required");
+			if (failedBundles.isNegative()) {
+				throw new IllegalArgumentException("failedBundles must not be negative");
+			}
+		}
+
 	}
 
 }
