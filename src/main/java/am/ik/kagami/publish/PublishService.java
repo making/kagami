@@ -151,8 +151,8 @@ public class PublishService {
 				.build();
 			this.store.save(job);
 			for (PublishJob owner : supersedable) {
-				this.store
-					.save(owner.transition(PublishState.SUPERSEDED, now).withError("Superseded by " + jobId, now));
+				this.store.save(PublishStateMachine.apply(owner, PublishEvent.SUPERSEDED, now)
+					.withError("Superseded by " + jobId, now));
 				owner.gavs().forEach(gav -> this.store.releaseOwner(gav, owner.id()));
 				deleteBundleQuietly(owner.id());
 			}
@@ -169,24 +169,24 @@ public class PublishService {
 			if (owner == null) {
 				continue;
 			}
-			if (owner.state() == PublishState.PUBLISHED) {
-				throw new PublishRejectedException(HttpStatus.CONFLICT,
+			switch (PublishStateMachine.supersedeOutcome(owner.state())) {
+				case NONE -> {
+					continue;
+				}
+				case ALREADY_PUBLISHED -> throw new PublishRejectedException(HttpStatus.CONFLICT,
 						"%s is already published and cannot be overwritten".formatted(gav.coordinates()));
-			}
-			if (owner.state().terminal()) {
-				continue;
-			}
-			if (owner.state() == PublishState.PUBLISHING) {
-				throw new PublishRejectedException(HttpStatus.CONFLICT,
+				case IN_FLIGHT -> throw new PublishRejectedException(HttpStatus.CONFLICT,
 						"%s is publishing; retry after the publish completes".formatted(gav.coordinates()));
-			}
-			if (!gavs.containsAll(owner.gavs())) {
-				throw new PublishRejectedException(HttpStatus.CONFLICT,
-						"The bundle partially overlaps an active deployment (%s); the newer bundle must contain every coordinate of it"
-							.formatted(owner.gavs()));
-			}
-			if (!result.contains(owner)) {
-				result.add(owner);
+				case SUPERSEDE -> {
+					if (!gavs.containsAll(owner.gavs())) {
+						throw new PublishRejectedException(HttpStatus.CONFLICT,
+								"The bundle partially overlaps an active deployment (%s); the newer bundle must contain every coordinate of it"
+									.formatted(owner.gavs()));
+					}
+					if (!result.contains(owner)) {
+						result.add(owner);
+					}
+				}
 			}
 		}
 		return result;
@@ -222,19 +222,18 @@ public class PublishService {
 	 */
 	public void publish(String id) {
 		PublishJob job = job(id);
-		if (job.state() == PublishState.PUBLISHED) {
-			return;
-		}
-		if (job.state() == PublishState.PUBLISHING) {
-			this.worker.enqueue(id);
-			return;
-		}
-		if (job.state() != PublishState.VALIDATED) {
-			throw new PublishRejectedException(HttpStatus.CONFLICT,
+		switch (PublishStateMachine.publishRequestOutcome(job.state())) {
+			case ALREADY_PUBLISHED -> {
+				return;
+			}
+			case IN_PROGRESS -> this.worker.enqueue(id);
+			case ACCEPTED -> {
+				this.store.save(PublishStateMachine.apply(job, PublishEvent.PUBLISH_REQUESTED, this.clock.instant()));
+				this.worker.enqueue(id);
+			}
+			case REJECTED -> throw new PublishRejectedException(HttpStatus.CONFLICT,
 					"Deployment is not validated; current state is " + job.state());
 		}
-		this.store.save(job.transition(PublishState.PUBLISHING, this.clock.instant()));
-		this.worker.enqueue(id);
 	}
 
 	/**
@@ -243,7 +242,7 @@ public class PublishService {
 	 */
 	public void delete(String id) {
 		PublishJob job = job(id);
-		if (job.state() == PublishState.PUBLISHED || job.state() == PublishState.PUBLISHING) {
+		if (!PublishStateMachine.isDeletable(job.state())) {
 			throw new PublishRejectedException(HttpStatus.CONFLICT,
 					"Deployment can no longer be deleted; current state is " + job.state());
 		}

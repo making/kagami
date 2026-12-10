@@ -205,6 +205,16 @@ A `SUPERSEDED` job reports:
 This makes the older CI run fail and the newer run succeed, which is the observable
 meaning of "last write wins".
 
+The legal transitions are defined once, in `PublishStateMachine`, and the handlers only
+report events (`UPLOAD_STARTED`, `VALIDATION_SUCCEEDED`, `PUBLISH_STARTED`, ...). The
+upstream `deploymentState` is decoded into `CentralDeploymentState`, and both the
+upstream-state-to-event mapping and the state-to-next-action mapping (`UPLOAD`,
+`POLL_VALIDATION`, `PUBLISH_IF_AUTO`, `PUBLISH`, `NONE`) live in the same class. State
+categories (terminal, occupies coordinates, supersedable, publishable, deletable) also
+live there, so acceptance and the job store never compare states directly. The tables are
+the complete specification and are tested directly, so a handler cannot introduce an
+undeclared state change or dispatch.
+
 ## Acceptance Algorithm
 
 1. Persist the bundle, compute its SHA-256, and extract the GAV set.

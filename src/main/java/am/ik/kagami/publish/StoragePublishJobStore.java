@@ -82,7 +82,7 @@ public class StoragePublishJobStore implements PublishJobStore {
 
 	private void rebuildOwners() {
 		this.jobs.values().stream().sorted(Comparator.comparingLong(PublishJob::sequence)).forEach(job -> {
-			if (job.state().occupiesGav()) {
+			if (PublishStateMachine.occupiesGav(job.state())) {
 				job.gavs().forEach(gav -> this.owners.put(gav, job.id()));
 			}
 		});
@@ -122,8 +122,8 @@ public class StoragePublishJobStore implements PublishJobStore {
 		// A terminal state is final. Refusing the write keeps a stale copy held by a
 		// concurrent writer (for example a superseded job that was already polling) from
 		// resurrecting a finished job.
-		PublishJob stored = this.jobs.compute(job.id(),
-				(id, previous) -> previous != null && previous.state().terminal() ? previous : job);
+		PublishJob stored = this.jobs.compute(job.id(), (id,
+				previous) -> previous != null && PublishStateMachine.isTerminal(previous.state()) ? previous : job);
 		if (stored != job) {
 			return;
 		}

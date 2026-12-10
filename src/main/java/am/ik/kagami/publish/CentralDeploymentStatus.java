@@ -21,21 +21,22 @@ import org.jspecify.annotations.Nullable;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record CentralDeploymentStatus(@Nullable String deploymentId, @Nullable String deploymentName,
-		@Nullable String deploymentState, @Nullable List<String> purls, @Nullable Map<String, List<String>> errors,
-		@Nullable List<String> warnings) {
+		@Nullable CentralDeploymentState deploymentState, @Nullable List<String> purls,
+		@Nullable Map<String, List<String>> errors, @Nullable List<String> warnings) {
 
 	public CentralDeploymentStatus {
+		deploymentState = deploymentState == null ? CentralDeploymentState.UNKNOWN : deploymentState;
 		purls = purls == null ? List.of() : List.copyOf(purls);
 		errors = errors == null ? Map.of() : Map.copyOf(errors);
 		warnings = warnings == null ? List.of() : List.copyOf(warnings);
 	}
 
 	/**
-	 * A normalized state that is never {@code null}.
-	 * @return the upstream state, or an empty string
+	 * The normalized upstream state, never {@code null}.
+	 * @return the upstream state, or {@link CentralDeploymentState#UNKNOWN}
 	 */
-	public String state() {
-		return this.deploymentState == null ? "" : this.deploymentState;
+	public CentralDeploymentState state() {
+		return this.deploymentState == null ? CentralDeploymentState.UNKNOWN : this.deploymentState;
 	}
 
 	/**
@@ -56,7 +57,7 @@ public record CentralDeploymentStatus(@Nullable String deploymentId, @Nullable S
 
 		@Nullable private String deploymentName;
 
-		@Nullable private String deploymentState;
+		private CentralDeploymentState deploymentState = CentralDeploymentState.UNKNOWN;
 
 		private List<String> purls = List.of();
 
@@ -77,7 +78,7 @@ public record CentralDeploymentStatus(@Nullable String deploymentId, @Nullable S
 			return this;
 		}
 
-		public Builder deploymentState(@Nullable String deploymentState) {
+		public Builder deploymentState(CentralDeploymentState deploymentState) {
 			this.deploymentState = deploymentState;
 			return this;
 		}

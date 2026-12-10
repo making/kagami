@@ -94,16 +94,8 @@ public class PublishWorker {
 	}
 
 	private void requeue(PublishJob job) {
-		switch (job.state()) {
-			case QUEUED, UPLOADING, UPLOADED, VALIDATING, PUBLISHING -> enqueue(job.id());
-			case VALIDATED -> {
-				if (autoPublish(job)) {
-					this.store.save(job.transition(PublishState.PUBLISHING, now()));
-					enqueue(job.id());
-				}
-			}
-			case PUBLISHED, FAILED, SUPERSEDED -> {
-			}
+		if (PublishStateMachine.action(job.state()) != PublishAction.NONE) {
+			enqueue(job.id());
 		}
 	}
 
@@ -132,7 +124,11 @@ public class PublishWorker {
 				deleteDeployment(client, job.centralDeploymentId(), job);
 			}
 		}
-		fail(job, "Deployment was deleted by the client");
+		PublishJob deleted = PublishStateMachine.apply(job, PublishEvent.DELETED, now());
+		if (deleted != job) {
+			this.store.save(deleted.withError("Deployment was deleted by the client", now()));
+			job.gavs().forEach(gav -> this.store.releaseOwner(gav, job.id()));
+		}
 	}
 
 	private void loop() {
@@ -155,19 +151,19 @@ public class PublishWorker {
 
 	private void process(String jobId) {
 		PublishJob job = this.store.find(jobId).orElse(null);
-		if (job == null || job.state().terminal()) {
+		if (job == null || PublishStateMachine.isTerminal(job.state())) {
 			return;
 		}
-		switch (job.state()) {
-			case QUEUED, UPLOADING -> upload(job);
-			case UPLOADED, VALIDATING -> awaitValidation(job);
-			case VALIDATED -> {
+		switch (PublishStateMachine.action(job.state())) {
+			case UPLOAD -> upload(job);
+			case POLL_VALIDATION -> awaitValidation(job);
+			case PUBLISH_IF_AUTO -> {
 				if (autoPublish(job)) {
 					publish(job);
 				}
 			}
-			case PUBLISHING -> publish(job);
-			case PUBLISHED, FAILED, SUPERSEDED -> {
+			case PUBLISH -> publish(job);
+			case NONE -> {
 			}
 		}
 	}
@@ -196,12 +192,12 @@ public class PublishWorker {
 			fail(job, "Bundle is missing");
 			return;
 		}
-		job = this.store.saveAndReturn(job.transition(PublishState.UPLOADING, now()));
+		job = this.store.saveAndReturn(PublishStateMachine.apply(job, PublishEvent.UPLOAD_STARTED, now()));
 		try {
 			String deploymentId = client.upload(bundle.get(), job.name(), job.publishingType());
 			rateLimiter(job.targetId()).onSuccess();
-			job = this.store
-				.saveAndReturn(job.withDeploymentId(deploymentId, now()).transition(PublishState.UPLOADED, now()));
+			job = this.store.saveAndReturn(PublishStateMachine.apply(job.withDeploymentId(deploymentId, now()),
+					PublishEvent.UPLOAD_SUCCEEDED, now()));
 			if (!owns(job)) {
 				deleteDeployment(client, deploymentId, job);
 				supersede(job);
@@ -210,13 +206,13 @@ public class PublishWorker {
 			awaitValidation(job);
 		}
 		catch (CentralPublishException e) {
-			handleFailure(job, e);
+			handleUploadFailure(job, e);
 		}
 	}
 
 	private void awaitValidation(PublishJob job) {
 		job = reload(job);
-		if (job == null || job.state().terminal()) {
+		if (job == null || PublishStateMachine.isTerminal(job.state())) {
 			return;
 		}
 		if (job.centralDeploymentId() == null) {
@@ -225,7 +221,7 @@ public class PublishWorker {
 				return;
 			}
 			// The upload result was lost; start over with a fresh upload.
-			this.store.save(job.transition(PublishState.QUEUED, now()));
+			this.store.save(PublishStateMachine.apply(job, PublishEvent.UPLOAD_RETRY_REQUESTED, now()));
 			enqueue(job.id());
 			return;
 		}
@@ -247,34 +243,40 @@ public class PublishWorker {
 			retryOrFail(job, e);
 			return;
 		}
-		switch (status.state()) {
-			case "FAILED" -> {
+		PublishEvent event = PublishStateMachine.eventFor(status.state());
+		if (event == null) {
+			// PENDING and unknown states carry no transition; poll again later.
+			schedule(job.id(), this.properties.publish().pollInterval());
+			return;
+		}
+		switch (event) {
+			case FAILED -> {
 				fail(job, errorSummary(status));
 				return;
 			}
-			case "VALIDATED" -> {
-				job = this.store.saveAndReturn(job.transition(PublishState.VALIDATED, now()));
+			case VALIDATION_SUCCEEDED -> {
+				job = this.store.saveAndReturn(PublishStateMachine.apply(job, event, now()));
 				if (autoPublish(job)) {
 					publish(job);
 				}
 				return;
 			}
-			case "PUBLISHING" -> {
-				job = this.store.saveAndReturn(job.transition(PublishState.PUBLISHING, now()));
+			case PUBLISH_STARTED -> {
+				job = this.store.saveAndReturn(PublishStateMachine.apply(job, event, now()));
 				awaitPublished(job);
 				return;
 			}
-			case "PUBLISHED" -> {
+			case PUBLISH_SUCCEEDED -> {
 				published(job);
 				return;
 			}
-			case "VALIDATING" -> {
-				if (job.state() != PublishState.VALIDATING) {
-					this.store.save(job.transition(PublishState.VALIDATING, now()));
+			case VALIDATION_STARTED -> {
+				PublishJob validating = PublishStateMachine.apply(job, event, now());
+				if (validating != job) {
+					this.store.save(validating);
 				}
 			}
 			default -> {
-				// PENDING and unknown states fall through to the next poll
 			}
 		}
 		// Poll again later instead of sleeping here, so one validating deployment does
@@ -285,7 +287,7 @@ public class PublishWorker {
 
 	private void publish(PublishJob job) {
 		job = reload(job);
-		if (job == null || job.state().terminal()) {
+		if (job == null || PublishStateMachine.isTerminal(job.state())) {
 			return;
 		}
 		if (!owns(job)) {
@@ -309,41 +311,46 @@ public class PublishWorker {
 			retryOrFail(job, e);
 			return;
 		}
-		if ("PUBLISHED".equals(status.state())) {
+		if (status.state() == CentralDeploymentState.PUBLISHED) {
 			published(job);
 			return;
 		}
-		if ("FAILED".equals(status.state())) {
+		if (status.state() == CentralDeploymentState.FAILED) {
 			fail(job, errorSummary(status));
 			return;
 		}
-		if (!"PUBLISHING".equals(status.state())) {
+		boolean alreadyPublishing = status.state() == CentralDeploymentState.PUBLISHING;
+		if (!alreadyPublishing) {
 			// The publish call is the commit point: re-check ownership immediately before
-			// it so that a deployment superseded meanwhile is never published.
+			// it so that a deployment superseded meanwhile is never published. The job is
+			// moved to PUBLISHING before the call so that acceptance rejects a concurrent
+			// deployment for the same coordinates.
 			job = reload(job);
-			if (job == null || job.state().terminal()) {
+			if (job == null || PublishStateMachine.isTerminal(job.state())) {
 				return;
 			}
 			if (!owns(job)) {
 				supersede(job);
 				return;
 			}
+		}
+		job = this.store.saveAndReturn(PublishStateMachine.apply(job, PublishEvent.PUBLISH_STARTED, now()));
+		if (!alreadyPublishing) {
 			try {
 				client.publish(job.centralDeploymentId());
 				rateLimiter(job.targetId()).onSuccess();
 			}
 			catch (CentralPublishException e) {
-				handleFailure(job, e);
+				retryOrFail(job, e);
 				return;
 			}
 		}
-		job = this.store.saveAndReturn(job.transition(PublishState.PUBLISHING, now()));
 		awaitPublished(job);
 	}
 
 	private void awaitPublished(PublishJob job) {
 		job = reload(job);
-		if (job == null || job.state().terminal()) {
+		if (job == null || PublishStateMachine.isTerminal(job.state())) {
 			return;
 		}
 		if (job.centralDeploymentId() == null) {
@@ -367,21 +374,26 @@ public class PublishWorker {
 			retryOrFail(job, e);
 			return;
 		}
-		switch (status.state()) {
-			case "PUBLISHED" -> published(job);
-			case "FAILED" -> fail(job, errorSummary(status));
-			default -> schedule(job.id(), this.properties.publish().pollInterval());
+		PublishEvent event = PublishStateMachine.eventFor(status.state());
+		if (event == PublishEvent.PUBLISH_SUCCEEDED) {
+			published(job);
+			return;
 		}
+		if (event == PublishEvent.FAILED) {
+			fail(job, errorSummary(status));
+			return;
+		}
+		schedule(job.id(), this.properties.publish().pollInterval());
 	}
 
 	/**
-	 * Handle a retryable or permanent failure of the upload call. An upload whose outcome
-	 * was ambiguous may already exist upstream, so a permanent rejection is reconciled
-	 * against the upstream published state before the job is failed.
+	 * Handle a failure of the upload call. A retry restarts from {@code QUEUED}; a
+	 * permanent rejection is reconciled against the upstream published state before the
+	 * job is failed, because an ambiguous upload may already exist upstream.
 	 */
-	private void handleFailure(PublishJob job, CentralPublishException e) {
+	private void handleUploadFailure(PublishJob job, CentralPublishException e) {
 		PublishJob current = reload(job);
-		if (current == null || current.state().terminal()) {
+		if (current == null || PublishStateMachine.isTerminal(current.state())) {
 			return;
 		}
 		if (!owns(current)) {
@@ -401,18 +413,18 @@ public class PublishWorker {
 		if (retryJob == null) {
 			return;
 		}
-		this.store.save(retryJob.transition(PublishState.QUEUED, now()));
+		this.store.save(PublishStateMachine.apply(retryJob, PublishEvent.UPLOAD_RETRY_REQUESTED, now()));
 		schedule(retryJob.id(), backoff(retryJob, e));
 	}
 
 	/**
-	 * Record one attempt of a status call and reschedule the job in its current state.
-	 * The job keeps its state because the deployment already exists upstream; only the
-	 * backoff is retried.
+	 * Handle a failure of a status or publish call. A retry keeps the current state
+	 * because the deployment already exists upstream. A permanent failure is reconciled
+	 * against the upstream published state before the job is failed.
 	 */
 	private void retryOrFail(PublishJob job, CentralPublishException e) {
 		PublishJob current = reload(job);
-		if (current == null || current.state().terminal()) {
+		if (current == null || PublishStateMachine.isTerminal(current.state())) {
 			return;
 		}
 		if (!owns(current)) {
@@ -420,7 +432,12 @@ public class PublishWorker {
 			return;
 		}
 		if (!e.retryable()) {
-			fail(current, message(e));
+			if (isPublishedUpstream(current)) {
+				published(current);
+			}
+			else {
+				fail(current, message(e));
+			}
 			return;
 		}
 		PublishJob retryJob = countAttempt(current, e);
@@ -526,12 +543,15 @@ public class PublishWorker {
 	}
 
 	private void published(PublishJob job) {
-		this.store.save(job.transition(PublishState.PUBLISHED, now()));
-		deleteBundle(job.id());
+		PublishJob published = PublishStateMachine.apply(job, PublishEvent.PUBLISH_SUCCEEDED, now());
+		if (published != job) {
+			this.store.save(published);
+			deleteBundle(job.id());
+		}
 	}
 
 	private void supersede(PublishJob job) {
-		PublishJob superseded = job.transition(PublishState.SUPERSEDED, now())
+		PublishJob superseded = PublishStateMachine.apply(job, PublishEvent.SUPERSEDED, now())
 			.withError("Superseded by a newer deployment", now());
 		this.store.save(superseded);
 		job.gavs().forEach(gav -> this.store.releaseOwner(gav, job.id()));
@@ -539,8 +559,11 @@ public class PublishWorker {
 	}
 
 	private void fail(PublishJob job, String error) {
-		this.store.save(job.transition(PublishState.FAILED, now()).withError(error, now()));
-		job.gavs().forEach(gav -> this.store.releaseOwner(gav, job.id()));
+		PublishJob failed = PublishStateMachine.apply(job, PublishEvent.FAILED, now());
+		if (failed != job) {
+			this.store.save(failed.withError(error, now()));
+			job.gavs().forEach(gav -> this.store.releaseOwner(gav, job.id()));
+		}
 	}
 
 	private void deleteDeployment(CentralPublisher client, @Nullable String deploymentId, PublishJob job) {

@@ -37,33 +37,6 @@ public enum PublishState {
 	SUPERSEDED;
 
 	/**
-	 * Whether the job has reached a final state.
-	 * @return {@code true} for {@link #PUBLISHED}, {@link #FAILED} and
-	 * {@link #SUPERSEDED}
-	 */
-	public boolean terminal() {
-		return this == PUBLISHED || this == FAILED || this == SUPERSEDED;
-	}
-
-	/**
-	 * Whether a newer deployment may supersede the job without conflicting with an
-	 * in-flight publish.
-	 * @return {@code true} before the publish call has started
-	 */
-	public boolean supersedable() {
-		return this == QUEUED || this == UPLOADING || this == UPLOADED || this == VALIDATING || this == VALIDATED;
-	}
-
-	/**
-	 * Whether the job still occupies its coordinates in the owner map. A job in this
-	 * state blocks another deployment of the same coordinate.
-	 * @return {@code true} for the active, publishing and published states
-	 */
-	public boolean occupiesGav() {
-		return supersedable() || this == PUBLISHING || this == PUBLISHED;
-	}
-
-	/**
 	 * The {@code deploymentState} value reported to
 	 * {@code central-publishing-maven-plugin}.
 	 * @return the upstream-compatible state name
