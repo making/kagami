@@ -83,6 +83,7 @@ public class TokenPageController {
 		model.addAttribute("canRead", issuable.contains(RbacBuiltins.READ_AUTHORITY));
 		model.addAttribute("canDelete", issuable.contains(RbacBuiltins.DELETE_AUTHORITY));
 		model.addAttribute("canAdmin", issuable.contains(RbacBuiltins.ADMIN_AUTHORITY));
+		model.addAttribute("canPublish", issuable.contains(RbacBuiltins.PUBLISH_AUTHORITY));
 	}
 
 	/**
@@ -92,6 +93,7 @@ public class TokenPageController {
 	@PostMapping("/app/token")
 	public Object generate(@RequestParam(defaultValue = "") List<String> repositories,
 			@RequestParam(defaultValue = "") Set<String> scope,
+			@RequestParam(defaultValue = "") List<String> namespaces,
 			@RequestParam(name = "duration", defaultValue = "6") long duration,
 			@RequestParam(name = "unit", defaultValue = "months") String unit, Authentication authentication,
 			UriComponentsBuilder builder, Model model) {
@@ -122,13 +124,20 @@ public class TokenPageController {
 		catch (IllegalArgumentException e) {
 			return formWithError(model, Objects.requireNonNullElse(e.getMessage(), "Invalid duration."));
 		}
-		String token = this.tokenIssuer.issue(TokenRequest.builder()
-			.issuer(builder.path("").build().toString())
-			.validity(validity)
-			.repositories(repositories)
-			.scope(scope)
-			.userName(authentication.getName())
-			.build());
+		String token;
+		try {
+			token = this.tokenIssuer.issue(TokenRequest.builder()
+				.issuer(builder.path("").build().toString())
+				.validity(validity)
+				.repositories(repositories)
+				.scope(scope)
+				.namespaces(namespaces)
+				.userName(authentication.getName())
+				.build());
+		}
+		catch (IllegalArgumentException e) {
+			return formWithError(model, Objects.requireNonNullElse(e.getMessage(), "Invalid namespace."));
+		}
 		model.addAttribute("token", token);
 		model.addAttribute("panesId", "token-result-panes");
 		Catalog catalog = ConfigExampleCatalog.build(selectedRepositories(repositories), token,

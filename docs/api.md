@@ -53,6 +53,17 @@ Registry clients use these same schemes:
 
 JWT tokens must be generated through the authenticated web UI. See the [Token Management](#token-management) section for details.
 
+#### Publisher API (`/api/v1/publisher/**`)
+- Requires the `artifacts:publish` scope.
+- The token may be sent as `Authorization: Bearer <jwt>` or with the `UserToken`
+  scheme that `central-publishing-maven-plugin` sends:
+  `Authorization: UserToken base64(<username>:<jwt>)`. The username is ignored.
+- The `orgId` and `userId` query parameters the plugin appends are accepted and
+  ignored.
+- If the token carries a non-empty `kagami:namespaces` claim, every uploaded coordinate
+  must fall inside one of those group ID prefixes in addition to the target's
+  `allowed-namespaces`.
+
 ### Endpoints Without Authentication
 
 The following endpoints are accessible without authentication:
@@ -389,7 +400,8 @@ Generate a JWT token for accessing private repositories. **This endpoint require
 
 **Web Interface**: The recommended approach is to use the web-based token generation interface at `/token` which provides:
 - Repository selection with checkboxes
-- Permission scope selection (artifacts:read, artifacts:delete, artifacts:admin)
+- Permission scope selection (artifacts:read, artifacts:delete, artifacts:admin, artifacts:publish)
+- Optional allowed namespaces for publishing tokens
 - Human-friendly expiration time input (hours, days, months) with 6-month default
 - Warning for long-duration tokens (>6 months)
 - Copy functionality for generated tokens
@@ -398,7 +410,9 @@ Generate a JWT token for accessing private repositories. **This endpoint require
 **Parameters (form-urlencoded):**
 - `expires_in` (optional): Token expiration time in hours (default: 3)
 - `repositories` (optional): Comma-separated list of repository IDs to access
-- `scope` (optional): Comma-separated list of scopes (`artifacts:read`, `artifacts:delete`, `artifacts:admin`)
+- `scope` (optional): Comma-separated list of scopes (`artifacts:read`, `artifacts:delete`, `artifacts:admin`, `artifacts:publish`)
+- `namespaces` (optional): Comma-separated group ID prefixes this token may publish to.
+  When empty, a publish token may publish any namespace the server's publish target allows.
 
 **Example Request:**
 ```
@@ -435,6 +449,67 @@ The generated JWT token includes:
 
 ---
 
+## Publishing to Maven Central
+
+Kagami accepts deployments from `central-publishing-maven-plugin` and forwards them to
+the Sonatype Central Portal with server-side credentials. Point `centralBaseUrl` at
+Kagami and use a Kagami token, not the Central user token:
+
+```xml
+<plugin>
+  <groupId>org.sonatype.central</groupId>
+  <artifactId>central-publishing-maven-plugin</artifactId>
+  <version>...</version>
+  <extensions>true</extensions>
+  <configuration>
+    <centralBaseUrl>https://kagami.example.com</centralBaseUrl>
+    <publishingServerId>kagami</publishingServerId>
+    <waitUntil>uploaded</waitUntil>
+  </configuration>
+</plugin>
+```
+
+```xml
+<server>
+  <id>kagami</id>
+  <username>ci</username>
+  <password>${env.KAGAMI_PUBLISH_TOKEN}</password>
+</server>
+```
+
+`waitUntil=uploaded` makes the build return as soon as Kagami has stored the bundle.
+Kagami then uploads, validates and publishes asynchronously, retrying `429` and `503`
+with backoff.
+
+### POST /api/v1/publisher/upload
+Multipart upload with the part name `bundle` and the query parameters `name` and
+`publishingType`. Returns `201` with the job id as plain text.
+
+### POST /api/v1/publisher/status?id={id}
+Returns the deployment status in the Central shape:
+`deploymentId`, `deploymentName`, `deploymentState`, `purls`, `errors`, `warnings`.
+`deploymentState` is one of `PENDING`, `VALIDATING`, `VALIDATED`, `PUBLISHING`,
+`PUBLISHED` or `FAILED`.
+
+### GET /api/v1/publisher/published?namespace={group}&name={artifact}&version={version}
+Returns `{"published": true|false}`.
+
+### POST /api/v1/publisher/deployment/{id}
+Publishes a validated deployment.
+
+### DELETE /api/v1/publisher/deployment/{id}
+Deletes an unpublished deployment.
+
+A bundle is identified by its SHA-256, so uploading the same bundle again returns the
+same job. When a newer bundle contains every coordinate of an older job that has not
+started publishing, the older job is superseded and reports `FAILED` with a
+`superseded` error. Overlapping but not containing coordinate sets, and coordinates
+that are already published, are rejected with `409`.
+
+See [publisher-proxy.md](publisher-proxy.md) for the full design.
+
+---
+
 ## Error Responses
 
 API endpoints return appropriate HTTP status codes. For client errors (4xx) and server errors (5xx), the response body may be empty or contain error details.
@@ -446,4 +521,5 @@ For authentication errors (401) on `/artifacts/**`, the response includes a `WWW
 - `WWW-Authenticate: Basic realm="Kagami"` - additionally added for non-browser clients
   (browsers are excluded to avoid a native credential dialog)
 
-The generated JWT `scope` and `repositories` claims are serialized as JSON arrays.
+The generated JWT `scope`, `repositories` and `kagami:namespaces` claims are serialized
+as JSON arrays.

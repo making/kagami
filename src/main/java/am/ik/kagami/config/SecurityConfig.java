@@ -73,9 +73,16 @@ class SecurityConfig {
 		RequestMatcher artifactApi = PathPatternRequestMatcher.withDefaults().matcher("/artifacts/**");
 		RequestMatcher garbageCollectionApi = PathPatternRequestMatcher.withDefaults().matcher("/artifacts/*/gc");
 		RequestMatcher tokenApi = PathPatternRequestMatcher.withDefaults().matcher("/token");
+		RequestMatcher publisherApi = PathPatternRequestMatcher.withDefaults().matcher("/api/v1/publisher/**");
 		RequestMatcher bearerAuthentication = request -> {
 			String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
 			return authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7);
+		};
+		RequestMatcher machineAuthentication = request -> {
+			String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+			return authorization != null && (authorization.regionMatches(true, 0, "Bearer ", 0, 7)
+					|| authorization.regionMatches(true, 0, "UserToken ", 0, 10)
+					|| authorization.regionMatches(true, 0, "Basic ", 0, 6));
 		};
 		HttpSecurity security = http
 		// @formatter:off
@@ -110,6 +117,7 @@ class SecurityConfig {
 						authz.requestMatchers(PUT, "/artifacts/%s/**".formatted(repositoryId)).permitAll();
 					}
 				});
+				authz.requestMatchers(publisherApi).access(anyOf(hasScope(RbacBuiltins.PUBLISH_AUTHORITY), hasAuthority(RbacBuiltins.PUBLISH_AUTHORITY)));
 				authz.requestMatchers(EndpointRequest.toAnyEndpoint()).permitAll()
 					.requestMatchers("/login", "/logout", "/css/**", "/js/**", "/fonts/**", "/favicon.svg", "/error", "/.well-known/**", "/openid/v1/jwks").permitAll()
 					.anyRequest().authenticated();
@@ -125,7 +133,8 @@ class SecurityConfig {
 				.defaultAuthenticationEntryPointFor(htmxAuthenticationEntryPoint(),
 						new RequestHeaderRequestMatcher("HX-Request", "true"))
 				.accessDeniedHandler(errorPageAccessDeniedHandler()))
-			.csrf(csrf -> csrf.ignoringRequestMatchers(new AndRequestMatcher(tokenApi, bearerAuthentication))
+			.csrf(csrf -> csrf.ignoringRequestMatchers(new AndRequestMatcher(publisherApi, machineAuthentication))
+				.ignoringRequestMatchers(new AndRequestMatcher(tokenApi, bearerAuthentication))
 				.ignoringRequestMatchers(
 						new AndRequestMatcher(artifactApi, new NegatedRequestMatcher(garbageCollectionApi)))
 				.ignoringRequestMatchers(new AndRequestMatcher(garbageCollectionApi, bearerAuthentication)))

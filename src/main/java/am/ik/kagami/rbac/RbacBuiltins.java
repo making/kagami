@@ -19,8 +19,12 @@ public final class RbacBuiltins {
 	/** The authority to run repository cache maintenance operations. */
 	public static final String ADMIN_AUTHORITY = "artifacts:admin";
 
+	/** The authority to deploy artifacts through the publisher proxy. */
+	public static final String PUBLISH_AUTHORITY = "artifacts:publish";
+
 	/** The authority vocabulary available to group definitions. */
-	public static final List<String> ALLOWED_AUTHORITIES = List.of(READ_AUTHORITY, DELETE_AUTHORITY, ADMIN_AUTHORITY);
+	public static final List<String> ALLOWED_AUTHORITIES = List.of(READ_AUTHORITY, DELETE_AUTHORITY, ADMIN_AUTHORITY,
+			PUBLISH_AUTHORITY);
 
 	/** The built-in group granting every authority. */
 	public static final String ADMINISTRATORS_GROUP = "administrators";
@@ -39,7 +43,7 @@ public final class RbacBuiltins {
 
 	/** The groups that exist even when nothing is configured. */
 	public static final Map<String, List<String>> BUILT_IN_GROUPS = Map.of(ADMINISTRATORS_GROUP,
-			List.of(READ_AUTHORITY, DELETE_AUTHORITY, ADMIN_AUTHORITY), EDITORS_GROUP,
+			List.of(READ_AUTHORITY, DELETE_AUTHORITY, ADMIN_AUTHORITY, PUBLISH_AUTHORITY), EDITORS_GROUP,
 			List.of(READ_AUTHORITY, DELETE_AUTHORITY), VIEWERS_GROUP, List.of(READ_AUTHORITY));
 
 	private RbacBuiltins() {

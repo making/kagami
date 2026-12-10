@@ -62,7 +62,7 @@ class RbacServiceTest {
 			.build();
 		RbacService service = new RbacService(properties(rbac));
 		assertThat(authorityNames(service.authoritiesFor("demo", List.of())))
-			.containsExactlyInAnyOrder("artifacts:read", "artifacts:delete", "artifacts:admin");
+			.containsExactlyInAnyOrder("artifacts:read", "artifacts:delete", "artifacts:admin", "artifacts:publish");
 	}
 
 	@Test
@@ -100,7 +100,7 @@ class RbacServiceTest {
 			.build();
 		RbacService service = new RbacService(properties(rbac));
 		assertThat(authorityNames(service.authoritiesFor("user@example.com", List.of("my-team-admins", "unknown"))))
-			.containsExactlyInAnyOrder("artifacts:read", "artifacts:delete", "artifacts:admin");
+			.containsExactlyInAnyOrder("artifacts:read", "artifacts:delete", "artifacts:admin", "artifacts:publish");
 	}
 
 	@Test

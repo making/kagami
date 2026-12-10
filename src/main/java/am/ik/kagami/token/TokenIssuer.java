@@ -53,6 +53,7 @@ public class TokenIssuer {
 			.issueTime(Date.from(issueAt))
 			.claim(OAuth2ParameterNames.SCOPE, request.scope())
 			.claim(KagamiJwtClaims.REPOSITORIES, request.repositories())
+			.claim(KagamiJwtClaims.NAMESPACES, request.namespaces())
 			.build();
 		return this.tokenSigner.sign(claimsSet).serialize();
 	}
@@ -65,9 +66,11 @@ public class TokenIssuer {
 	 * @param repositories the repositories the token grants access to
 	 * @param scope the OAuth scopes the token grants
 	 * @param userName the subject the token is issued to
+	 * @param namespaces the group ID prefixes this token may publish to; empty for no
+	 * per-token restriction. Each entry may hold a comma-separated list.
 	 */
 	public record TokenRequest(String issuer, Duration validity, List<String> repositories, Set<String> scope,
-			String userName) {
+			String userName, List<String> namespaces) {
 
 		public TokenRequest {
 			Objects.requireNonNull(issuer, "issuer is required");
@@ -75,10 +78,26 @@ public class TokenIssuer {
 			Objects.requireNonNull(repositories, "repositories is required");
 			Objects.requireNonNull(scope, "scope is required");
 			Objects.requireNonNull(userName, "userName is required");
+			Objects.requireNonNull(namespaces, "namespaces is required");
+			namespaces = normalizeNamespaces(namespaces);
 			if (validity.compareTo(MIN_VALIDITY) < 0 || validity.compareTo(MAX_VALIDITY) > 0) {
 				throw new IllegalArgumentException(
 						"Token validity must be between 1 and %d hours.".formatted(MAX_VALIDITY_HOURS));
 			}
+		}
+
+		private static List<String> normalizeNamespaces(List<String> namespaces) {
+			List<String> normalized = namespaces.stream()
+				.flatMap(value -> java.util.Arrays.stream(value.split(",")))
+				.map(String::trim)
+				.filter(namespace -> !namespace.isEmpty())
+				.toList();
+			for (String namespace : normalized) {
+				if (namespace.contains("/") || namespace.chars().anyMatch(Character::isWhitespace)) {
+					throw new IllegalArgumentException("Invalid namespace: " + namespace);
+				}
+			}
+			return normalized;
 		}
 
 		public static Builder builder() {
@@ -96,6 +115,8 @@ public class TokenIssuer {
 			private Set<String> scope = Set.of();
 
 			@Nullable private String userName;
+
+			private List<String> namespaces = List.of();
 
 			private Builder() {
 			}
@@ -125,10 +146,15 @@ public class TokenIssuer {
 				return this;
 			}
 
+			public Builder namespaces(List<String> namespaces) {
+				this.namespaces = namespaces;
+				return this;
+			}
+
 			public TokenRequest build() {
 				return new TokenRequest(Objects.requireNonNull(this.issuer, "issuer is required"),
 						Objects.requireNonNull(this.validity, "validity is required"), this.repositories, this.scope,
-						Objects.requireNonNull(this.userName, "userName is required"));
+						Objects.requireNonNull(this.userName, "userName is required"), this.namespaces);
 			}
 
 		}
