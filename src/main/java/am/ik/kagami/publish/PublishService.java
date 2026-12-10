@@ -21,7 +21,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.zip.ZipException;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -36,6 +39,8 @@ import org.springframework.util.StringUtils;
  */
 @Service
 public class PublishService {
+
+	private static final Logger logger = LoggerFactory.getLogger(PublishService.class);
 
 	private static final String DEFAULT_PUBLISHING_TYPE = "AUTOMATIC";
 
@@ -78,9 +83,12 @@ public class PublishService {
 	 * @param data the bundle content
 	 * @param name the deployment name, or {@code null} for the default
 	 * @param publishingType the publishing type, or {@code null} for the default
+	 * @param tokenNamespaces the group ID prefixes the token permits, empty for no
+	 * per-token restriction
 	 * @return the job
 	 */
-	public PublishJob accept(InputStream data, @Nullable String name, @Nullable String publishingType) {
+	public PublishJob accept(InputStream data, @Nullable String name, @Nullable String publishingType,
+			List<String> tokenNamespaces) {
 		Publish publish = this.properties.publish();
 		Map.Entry<String, PublishTarget> entry = firstTarget(publish);
 		String targetId = entry.getKey();
@@ -92,12 +100,18 @@ public class PublishService {
 				Files.copy(inputStream, temp, StandardCopyOption.REPLACE_EXISTING);
 			}
 			String sha256 = HexFormat.of().formatHex(digest.digest());
-			Set<Gav> gavs = this.inspector.extractGavs(temp);
+			Set<Gav> gavs;
+			try {
+				gavs = this.inspector.extractGavs(temp);
+			}
+			catch (ZipException e) {
+				throw new PublishRejectedException(HttpStatus.BAD_REQUEST, "Bundle is not a valid zip file");
+			}
 			if (gavs.isEmpty()) {
 				throw new PublishRejectedException(HttpStatus.BAD_REQUEST,
 						"Bundle contains no Maven coordinates in the standard layout");
 			}
-			validateNamespaces(gavs, target);
+			validateNamespaces(gavs, target, tokenNamespaces);
 			return acceptNewJob(temp, sha256, gavs, targetId, name, publishingType);
 		}
 		catch (IOException e) {
@@ -140,6 +154,7 @@ public class PublishService {
 				this.store
 					.save(owner.transition(PublishState.SUPERSEDED, now).withError("Superseded by " + jobId, now));
 				owner.gavs().forEach(gav -> this.store.releaseOwner(gav, owner.id()));
+				deleteBundleQuietly(owner.id());
 			}
 			gavs.forEach(gav -> this.store.assignOwner(gav, jobId));
 			this.worker.enqueue(jobId);
@@ -151,12 +166,15 @@ public class PublishService {
 		List<PublishJob> result = new ArrayList<>();
 		for (Gav gav : gavs) {
 			PublishJob owner = this.store.gavOwner(gav).orElse(null);
-			if (owner == null || owner.state().terminal()) {
+			if (owner == null) {
 				continue;
 			}
 			if (owner.state() == PublishState.PUBLISHED) {
 				throw new PublishRejectedException(HttpStatus.CONFLICT,
 						"%s is already published and cannot be overwritten".formatted(gav.coordinates()));
+			}
+			if (owner.state().terminal()) {
+				continue;
 			}
 			if (owner.state() == PublishState.PUBLISHING) {
 				throw new PublishRejectedException(HttpStatus.CONFLICT,
@@ -174,16 +192,16 @@ public class PublishService {
 		return result;
 	}
 
-	private static void validateNamespaces(Set<Gav> gavs, PublishTarget target) {
-		List<String> allowed = target.allowedNamespaces();
-		if (allowed.isEmpty()) {
-			return;
-		}
+	private static void validateNamespaces(Set<Gav> gavs, PublishTarget target, List<String> tokenNamespaces) {
+		List<String> targetNamespaces = target.allowedNamespaces();
 		for (Gav gav : gavs) {
-			boolean permitted = allowed.stream().anyMatch(gav::isWithin);
-			if (!permitted) {
+			if (!targetNamespaces.isEmpty() && targetNamespaces.stream().noneMatch(gav::isWithin)) {
 				throw new PublishRejectedException(HttpStatus.FORBIDDEN,
 						"The group ID %s is not in the allowed namespaces".formatted(gav.groupId()));
+			}
+			if (!tokenNamespaces.isEmpty() && tokenNamespaces.stream().noneMatch(gav::isWithin)) {
+				throw new PublishRejectedException(HttpStatus.FORBIDDEN,
+						"The group ID %s is not in the namespaces granted to the token".formatted(gav.groupId()));
 			}
 		}
 	}
@@ -262,6 +280,15 @@ public class PublishService {
 			Files.deleteIfExists(path);
 		}
 		catch (IOException ignored) {
+		}
+	}
+
+	private void deleteBundleQuietly(String jobId) {
+		try {
+			this.storageService.deleteFile(PublishStorage.bundle(jobId));
+		}
+		catch (IOException e) {
+			logger.warn("Failed to delete the bundle of superseded job {}", jobId, e);
 		}
 	}
 

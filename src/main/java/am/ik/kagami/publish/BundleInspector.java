@@ -1,13 +1,10 @@
 package am.ik.kagami.publish;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.zip.ZipEntry;
@@ -25,24 +22,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class BundleInspector {
-
-	/**
-	 * Compute the SHA-256 digest of a file.
-	 * @param file the file
-	 * @return the lower-case hexadecimal digest
-	 * @throws IOException if the file cannot be read
-	 */
-	public String sha256(Path file) throws IOException {
-		MessageDigest digest = sha256Digest();
-		try (InputStream inputStream = Files.newInputStream(file)) {
-			byte[] buffer = new byte[8192];
-			int read;
-			while ((read = inputStream.read(buffer)) != -1) {
-				digest.update(buffer, 0, read);
-			}
-		}
-		return HexFormat.of().formatHex(digest.digest());
-	}
 
 	/**
 	 * Extract the coordinates from the zip entries of a bundle.

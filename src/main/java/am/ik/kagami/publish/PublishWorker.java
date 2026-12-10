@@ -219,11 +219,11 @@ public class PublishWorker {
 		if (job == null || job.state().terminal()) {
 			return;
 		}
-		if (!owns(job)) {
-			supersede(job);
-			return;
-		}
 		if (job.centralDeploymentId() == null) {
+			if (!owns(job)) {
+				supersede(job);
+				return;
+			}
 			// The upload result was lost; start over with a fresh upload.
 			this.store.save(job.transition(PublishState.QUEUED, now()));
 			enqueue(job.id());
@@ -234,66 +234,53 @@ public class PublishWorker {
 			fail(job, "Unknown publish target: " + job.targetId());
 			return;
 		}
-		Instant deadline = now().plus(this.properties.publish().waitTimeout());
-		while (this.running) {
-			job = reload(job);
-			if (job == null || job.state().terminal()) {
-				return;
-			}
-			if (!owns(job)) {
-				deleteDeployment(client, job.centralDeploymentId(), job);
-				supersede(job);
-				return;
-			}
-			CentralDeploymentStatus status;
-			try {
-				status = client.status(job.centralDeploymentId());
-			}
-			catch (CentralPublishException e) {
-				if (e.retryable()) {
-					schedule(job.id(), backoff(job, e));
-				}
-				else {
-					fail(job, message(e));
-				}
-				return;
-			}
-			switch (status.state()) {
-				case "FAILED" -> {
-					fail(job, errorSummary(status));
-					return;
-				}
-				case "VALIDATED" -> {
-					job = this.store.saveAndReturn(job.transition(PublishState.VALIDATED, now()));
-					if (autoPublish(job)) {
-						publish(job);
-					}
-					return;
-				}
-				case "PUBLISHING" -> {
-					job = this.store.saveAndReturn(job.transition(PublishState.PUBLISHING, now()));
-					awaitPublished(job);
-					return;
-				}
-				case "PUBLISHED" -> {
-					published(job);
-					return;
-				}
-				case "VALIDATING" -> {
-					if (job.state() != PublishState.VALIDATING) {
-						job = this.store.saveAndReturn(job.transition(PublishState.VALIDATING, now()));
-					}
-				}
-				default -> {
-					// PENDING and unknown states fall through to the next poll
-				}
-			}
-			if (now().isAfter(deadline)) {
-				schedule(job.id(), this.properties.publish().pollInterval());
-				return;
-			}
-			sleep(this.properties.publish().pollInterval());
+		if (!owns(job)) {
+			deleteDeployment(client, job.centralDeploymentId(), job);
+			supersede(job);
+			return;
 		}
+		CentralDeploymentStatus status;
+		try {
+			status = client.status(job.centralDeploymentId());
+		}
+		catch (CentralPublishException e) {
+			retryOrFail(job, e);
+			return;
+		}
+		switch (status.state()) {
+			case "FAILED" -> {
+				fail(job, errorSummary(status));
+				return;
+			}
+			case "VALIDATED" -> {
+				job = this.store.saveAndReturn(job.transition(PublishState.VALIDATED, now()));
+				if (autoPublish(job)) {
+					publish(job);
+				}
+				return;
+			}
+			case "PUBLISHING" -> {
+				job = this.store.saveAndReturn(job.transition(PublishState.PUBLISHING, now()));
+				awaitPublished(job);
+				return;
+			}
+			case "PUBLISHED" -> {
+				published(job);
+				return;
+			}
+			case "VALIDATING" -> {
+				if (job.state() != PublishState.VALIDATING) {
+					this.store.save(job.transition(PublishState.VALIDATING, now()));
+				}
+			}
+			default -> {
+				// PENDING and unknown states fall through to the next poll
+			}
+		}
+		// Poll again later instead of sleeping here, so one validating deployment does
+		// not
+		// block the uploads of every other queued job.
+		schedule(job.id(), this.properties.publish().pollInterval());
 	}
 
 	private void publish(PublishJob job) {
@@ -319,12 +306,7 @@ public class PublishWorker {
 			status = client.status(job.centralDeploymentId());
 		}
 		catch (CentralPublishException e) {
-			if (e.retryable()) {
-				schedule(job.id(), backoff(job, e));
-			}
-			else {
-				fail(job, message(e));
-			}
+			retryOrFail(job, e);
 			return;
 		}
 		if ("PUBLISHED".equals(status.state())) {
@@ -336,6 +318,16 @@ public class PublishWorker {
 			return;
 		}
 		if (!"PUBLISHING".equals(status.state())) {
+			// The publish call is the commit point: re-check ownership immediately before
+			// it so that a deployment superseded meanwhile is never published.
+			job = reload(job);
+			if (job == null || job.state().terminal()) {
+				return;
+			}
+			if (!owns(job)) {
+				supersede(job);
+				return;
+			}
 			try {
 				client.publish(job.centralDeploymentId());
 				rateLimiter(job.targetId()).onSuccess();
@@ -350,6 +342,10 @@ public class PublishWorker {
 	}
 
 	private void awaitPublished(PublishJob job) {
+		job = reload(job);
+		if (job == null || job.state().terminal()) {
+			return;
+		}
 		if (job.centralDeploymentId() == null) {
 			fail(job, "Deployment id is missing");
 			return;
@@ -359,50 +355,30 @@ public class PublishWorker {
 			fail(job, "Unknown publish target: " + job.targetId());
 			return;
 		}
-		Instant deadline = now().plus(this.properties.publish().waitTimeout());
-		while (this.running) {
-			job = reload(job);
-			if (job == null || job.state().terminal()) {
-				return;
-			}
-			if (!owns(job)) {
-				supersede(job);
-				return;
-			}
-			CentralDeploymentStatus status;
-			try {
-				status = client.status(job.centralDeploymentId());
-			}
-			catch (CentralPublishException e) {
-				if (e.retryable()) {
-					schedule(job.id(), backoff(job, e));
-				}
-				else {
-					fail(job, message(e));
-				}
-				return;
-			}
-			switch (status.state()) {
-				case "PUBLISHED" -> {
-					published(job);
-					return;
-				}
-				case "FAILED" -> {
-					fail(job, errorSummary(status));
-					return;
-				}
-				default -> {
-					// PUBLISHING and PENDING keep polling
-				}
-			}
-			if (now().isAfter(deadline)) {
-				schedule(job.id(), this.properties.publish().pollInterval());
-				return;
-			}
-			sleep(this.properties.publish().pollInterval());
+		if (!owns(job)) {
+			supersede(job);
+			return;
+		}
+		CentralDeploymentStatus status;
+		try {
+			status = client.status(job.centralDeploymentId());
+		}
+		catch (CentralPublishException e) {
+			retryOrFail(job, e);
+			return;
+		}
+		switch (status.state()) {
+			case "PUBLISHED" -> published(job);
+			case "FAILED" -> fail(job, errorSummary(status));
+			default -> schedule(job.id(), this.properties.publish().pollInterval());
 		}
 	}
 
+	/**
+	 * Handle a retryable or permanent failure of the upload call. An upload whose outcome
+	 * was ambiguous may already exist upstream, so a permanent rejection is reconciled
+	 * against the upstream published state before the job is failed.
+	 */
 	private void handleFailure(PublishJob job, CentralPublishException e) {
 		PublishJob current = reload(job);
 		if (current == null || current.state().terminal()) {
@@ -412,11 +388,58 @@ public class PublishWorker {
 			supersede(current);
 			return;
 		}
-		job = current;
 		if (!e.retryable()) {
-			fail(job, message(e));
+			if (isPublishedUpstream(current)) {
+				published(current);
+			}
+			else {
+				fail(current, message(e));
+			}
 			return;
 		}
+		PublishJob retryJob = countAttempt(current, e);
+		if (retryJob == null) {
+			return;
+		}
+		this.store.save(retryJob.transition(PublishState.QUEUED, now()));
+		schedule(retryJob.id(), backoff(retryJob, e));
+	}
+
+	/**
+	 * Record one attempt of a status call and reschedule the job in its current state.
+	 * The job keeps its state because the deployment already exists upstream; only the
+	 * backoff is retried.
+	 */
+	private void retryOrFail(PublishJob job, CentralPublishException e) {
+		PublishJob current = reload(job);
+		if (current == null || current.state().terminal()) {
+			return;
+		}
+		if (!owns(current)) {
+			supersede(current);
+			return;
+		}
+		if (!e.retryable()) {
+			fail(current, message(e));
+			return;
+		}
+		PublishJob retryJob = countAttempt(current, e);
+		if (retryJob == null) {
+			return;
+		}
+		this.store.save(retryJob);
+		schedule(retryJob.id(), backoff(retryJob, e));
+	}
+
+	/**
+	 * Count a retryable attempt, honouring the target's limit and throttling the target
+	 * bucket on {@code 429}.
+	 * @param job the current job
+	 * @param e the failure
+	 * @return the job with the incremented attempt, or {@code null} when the limit is
+	 * reached and the job has been failed
+	 */
+	private @Nullable PublishJob countAttempt(PublishJob job, CentralPublishException e) {
 		if (e.statusCode() == 429) {
 			rateLimiter(job.targetId()).onThrottled();
 		}
@@ -424,13 +447,10 @@ public class PublishWorker {
 		int maxAttempts = target == null ? 0 : target.retry().maxAttempts();
 		int attempts = job.attempts() + 1;
 		if (target == null || attempts >= maxAttempts) {
-			fail(job, "Retry limit reached: " + e.getMessage());
-			return;
+			fail(job, "Retry limit reached: " + message(e));
+			return null;
 		}
-		Duration delay = backoff(job, e);
-		PublishJob retryJob = job.withAttempt(attempts, e.getMessage(), now()).transition(PublishState.QUEUED, now());
-		this.store.save(retryJob);
-		schedule(job.id(), delay);
+		return job.withAttempt(attempts, message(e), now());
 	}
 
 	private Duration backoff(PublishJob job, CentralPublishException e) {
@@ -450,6 +470,25 @@ public class PublishWorker {
 			jitter = retryAfter;
 		}
 		return jitter;
+	}
+
+	private boolean isPublishedUpstream(PublishJob job) {
+		CentralPublisher client = this.clients.get(job.targetId());
+		if (client == null) {
+			return false;
+		}
+		for (Gav gav : job.gavs()) {
+			try {
+				if (!client.published(gav)) {
+					return false;
+				}
+			}
+			catch (CentralPublishException e) {
+				logger.warn("Failed to reconcile the published state of {} for job {}", gav.coordinates(), job.id(), e);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private void awaitPermit(String targetId) {

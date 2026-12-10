@@ -883,24 +883,18 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 	 * publisher endpoints
 	 * @param pollInterval how often the upstream deployment status is polled; defaults to
 	 * 5 seconds
-	 * @param waitTimeout how long a single status wait may run before the worker
-	 * reschedules it; defaults to 30 minutes
 	 * @param cleanupInterval how often completed bundles and failed jobs past their
 	 * retention are purged; defaults to 1 hour
 	 */
 	public record Publish(@DefaultValue Map<String, PublishTarget> targets, @DefaultValue("5s") Duration pollInterval,
-			@DefaultValue("30m") Duration waitTimeout, @DefaultValue("1h") Duration cleanupInterval) {
+			@DefaultValue("1h") Duration cleanupInterval) {
 
 		public Publish {
 			targets = targets == null ? Map.of() : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(targets));
 			Objects.requireNonNull(pollInterval, "pollInterval is required");
-			Objects.requireNonNull(waitTimeout, "waitTimeout is required");
 			Objects.requireNonNull(cleanupInterval, "cleanupInterval is required");
 			if (pollInterval.isNegative() || pollInterval.isZero()) {
 				throw new IllegalArgumentException("pollInterval must be positive");
-			}
-			if (waitTimeout.isNegative() || waitTimeout.isZero()) {
-				throw new IllegalArgumentException("waitTimeout must be positive");
 			}
 			if (cleanupInterval.isNegative() || cleanupInterval.isZero()) {
 				throw new IllegalArgumentException("cleanupInterval must be positive");
@@ -912,7 +906,7 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 		 * @return the configuration with no target
 		 */
 		public static Publish disabled() {
-			return new Publish(Map.of(), Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofHours(1));
+			return new Publish(Map.of(), Duration.ofSeconds(5), Duration.ofHours(1));
 		}
 
 		/**

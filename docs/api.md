@@ -60,6 +60,9 @@ JWT tokens must be generated through the authenticated web UI. See the [Token Ma
   `Authorization: UserToken base64(<username>:<jwt>)`. The username is ignored.
 - The `orgId` and `userId` query parameters the plugin appends are accepted and
   ignored.
+- If the token carries a non-empty `kagami:namespaces` claim, every uploaded coordinate
+  must fall inside one of those group ID prefixes in addition to the target's
+  `allowed-namespaces`.
 
 ### Endpoints Without Authentication
 
@@ -397,7 +400,8 @@ Generate a JWT token for accessing private repositories. **This endpoint require
 
 **Web Interface**: The recommended approach is to use the web-based token generation interface at `/token` which provides:
 - Repository selection with checkboxes
-- Permission scope selection (artifacts:read, artifacts:delete, artifacts:admin)
+- Permission scope selection (artifacts:read, artifacts:delete, artifacts:admin, artifacts:publish)
+- Optional allowed namespaces for publishing tokens
 - Human-friendly expiration time input (hours, days, months) with 6-month default
 - Warning for long-duration tokens (>6 months)
 - Copy functionality for generated tokens
@@ -406,7 +410,9 @@ Generate a JWT token for accessing private repositories. **This endpoint require
 **Parameters (form-urlencoded):**
 - `expires_in` (optional): Token expiration time in hours (default: 3)
 - `repositories` (optional): Comma-separated list of repository IDs to access
-- `scope` (optional): Comma-separated list of scopes (`artifacts:read`, `artifacts:delete`, `artifacts:admin`)
+- `scope` (optional): Comma-separated list of scopes (`artifacts:read`, `artifacts:delete`, `artifacts:admin`, `artifacts:publish`)
+- `namespaces` (optional): Comma-separated group ID prefixes this token may publish to.
+  When empty, a publish token may publish any namespace the server's publish target allows.
 
 **Example Request:**
 ```
@@ -515,4 +521,5 @@ For authentication errors (401) on `/artifacts/**`, the response includes a `WWW
 - `WWW-Authenticate: Basic realm="Kagami"` - additionally added for non-browser clients
   (browsers are excluded to avoid a native credential dialog)
 
-The generated JWT `scope` and `repositories` claims are serialized as JSON arrays.
+The generated JWT `scope`, `repositories` and `kagami:namespaces` claims are serialized
+as JSON arrays.

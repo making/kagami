@@ -52,10 +52,28 @@
         </span>
       </label>
       {{/canAdmin}}
+      {{#canPublish}}
+      <label class="check-card">
+        <input type="checkbox" name="scope" value="artifacts:publish"/>
+        <span class="check-body">
+          <span class="check-title">Publish to Maven Central</span>
+          <span class="check-desc">Deploy bundles through the publisher proxy</span>
+          <span class="check-code">artifacts:publish</span>
+        </span>
+      </label>
+      {{/canPublish}}
     </div>
 
     <div class="section-head">
-      <h3 class="registry-label font-semibold"><span style="color: var(--accent); margin-right: 0.75rem;">03 /</span> Token Expiration</h3>
+      <h3 class="registry-label font-semibold"><span style="color: var(--accent); margin-right: 0.75rem;">03 /</span> Allowed Namespaces</h3>
+      <p>Optional group ID prefixes this token may publish. Leave empty to allow every namespace the server permits.</p>
+    </div>
+    <div class="expiration-row">
+      <input type="text" name="namespaces" placeholder="com.example, org.example" style="flex: 1;"/>
+    </div>
+
+    <div class="section-head">
+      <h3 class="registry-label font-semibold"><span style="color: var(--accent); margin-right: 0.75rem;">04 /</span> Token Expiration</h3>
       <p>Set how long the token will remain valid</p>
     </div>
     <div class="expiration-row">

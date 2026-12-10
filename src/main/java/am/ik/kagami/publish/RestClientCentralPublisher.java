@@ -107,6 +107,22 @@ public class RestClientCentralPublisher {
 				.toBodilessEntity());
 		}
 
+		@Override
+		public boolean published(Gav gav) {
+			PublishedResponse response = call(() -> this.client.get()
+				.uri(uriBuilder -> uriBuilder.path("/api/v1/publisher/published")
+					.queryParam("namespace", gav.groupId())
+					.queryParam("name", gav.artifactId())
+					.queryParam("version", gav.version())
+					.build())
+				.retrieve()
+				.body(PublishedResponse.class));
+			return response != null && response.published();
+		}
+
+		private record PublishedResponse(boolean published) {
+		}
+
 		private static <T> T call(Supplier<T> supplier) {
 			try {
 				return supplier.get();

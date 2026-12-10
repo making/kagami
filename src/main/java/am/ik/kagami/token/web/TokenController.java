@@ -36,7 +36,8 @@ public class TokenController {
 	@PostMapping(path = "/token")
 	public ResponseEntity<String> generateToken(@RequestParam(name = "expires_in", defaultValue = "3") long expiresIn,
 			@RequestParam(defaultValue = "") List<String> repositories,
-			@RequestParam(defaultValue = "") Set<String> scope, Authentication authentication,
+			@RequestParam(defaultValue = "") Set<String> scope,
+			@RequestParam(defaultValue = "") List<String> namespaces, Authentication authentication,
 			UriComponentsBuilder builder) {
 		if (authentication instanceof JwtAuthenticationToken) {
 			return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
@@ -51,6 +52,7 @@ public class TokenController {
 				.validity(Durations.hours(expiresIn, TokenIssuer.MAX_VALIDITY_HOURS, "expires_in"))
 				.repositories(repositories)
 				.scope(scope)
+				.namespaces(namespaces)
 				.userName(authentication.getName())
 				.build();
 		}

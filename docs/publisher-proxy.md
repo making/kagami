@@ -307,8 +307,9 @@ the outcome predictable.
 
 - Central's user token is stored in Kagami's configuration or secret store, one per
   publish target.
-- CI authenticates with a Kagami write token. The token is bound to a repository and an
-  allowed namespace list so it cannot publish arbitrary coordinates.
+- CI authenticates with a Kagami token carrying the `artifacts:publish` scope. When the
+  token has a `kagami:namespaces` claim, every uploaded coordinate must fall inside one
+  of its group ID prefixes; the target's `allowed-namespaces` applies to every token.
 - Optional: gate uploads on the existing Cosign verification so that only signed bundles
   are accepted.
 - Bundle size limits and a quarantine area apply before any upstream request.

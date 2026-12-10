@@ -12,11 +12,14 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Purges the bundles of permanently failed jobs once their retention has elapsed.
+ * Purges the bundle and the job record of failed and superseded jobs once the target's
+ * retention has elapsed.
  * <p>
  * Bundles of published and superseded jobs are deleted as soon as the job reaches the
  * terminal state. A failed bundle stays on disk for inspection for
  * {@code kagami.publish.targets.<id>.retention.failed-bundles}, 7 days by default.
+ * Published jobs are kept because the coordinate owner map and the idempotency check need
+ * them.
  */
 @Component
 public class PublishCleanupScheduler {
@@ -44,11 +47,19 @@ public class PublishCleanupScheduler {
 		if (!this.properties.publish().enabled()) {
 			return;
 		}
-		PublishTarget target = this.properties.publish().targets().values().iterator().next();
-		Instant cutoff = this.clock.instant().minus(target.retention().failedBundles());
+		Instant now = this.clock.instant();
 		for (PublishJob job : this.store.findAll()) {
-			if (job.state() == PublishState.FAILED && job.updatedAt().isBefore(cutoff)) {
+			if (job.state() != PublishState.FAILED && job.state() != PublishState.SUPERSEDED) {
+				continue;
+			}
+			PublishTarget target = this.properties.publish().targets().get(job.targetId());
+			if (target == null) {
+				continue;
+			}
+			Instant cutoff = now.minus(target.retention().failedBundles());
+			if (job.updatedAt().isBefore(cutoff)) {
 				deleteBundle(job);
+				this.store.remove(job.id());
 			}
 		}
 	}

@@ -42,4 +42,13 @@ public interface CentralPublisher {
 	 */
 	void delete(String deploymentId);
 
+	/**
+	 * Whether the upstream has already published a coordinate. Used to reconcile an
+	 * upload whose outcome is ambiguous before declaring a conflict.
+	 * @param gav the coordinate
+	 * @return {@code true} if the upstream reports the coordinate as published
+	 * @throws CentralPublishException if the upstream call fails
+	 */
+	boolean published(Gav gav);
+
 }

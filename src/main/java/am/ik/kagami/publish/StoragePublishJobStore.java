@@ -119,7 +119,14 @@ public class StoragePublishJobStore implements PublishJobStore {
 
 	@Override
 	public void save(PublishJob job) {
-		this.jobs.put(job.id(), job);
+		// A terminal state is final. Refusing the write keeps a stale copy held by a
+		// concurrent writer (for example a superseded job that was already polling) from
+		// resurrecting a finished job.
+		PublishJob stored = this.jobs.compute(job.id(),
+				(id, previous) -> previous != null && previous.state().terminal() ? previous : job);
+		if (stored != job) {
+			return;
+		}
 		byte[] bytes = this.objectMapper.writeValueAsBytes(job);
 		try {
 			this.storageService.store(PublishStorage.job(job.id()), new ByteArrayInputStream(bytes));

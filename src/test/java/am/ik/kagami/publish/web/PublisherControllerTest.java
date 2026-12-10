@@ -22,6 +22,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -35,8 +36,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Contract tests for the publisher endpoints, driven through the HTTP shapes that
  * {@code central-publishing-maven-plugin} uses.
  */
-@SpringBootTest(properties = { "kagami.publish.poll-interval=10ms", "kagami.publish.wait-timeout=10s",
-		"kagami.publish.targets.central.username=test-user", "kagami.publish.targets.central.token=test-token",
+@SpringBootTest(properties = { "kagami.publish.poll-interval=10ms", "kagami.publish.targets.central.username=test-user",
+		"kagami.publish.targets.central.token=test-token",
 		"kagami.publish.targets.central.allowed-namespaces=com.example",
 		"kagami.publish.targets.central.rate.permits-per-minute=6000",
 		"kagami.publish.targets.central.retry.initial-delay=10ms",
@@ -130,18 +131,107 @@ class PublisherControllerTest {
 		assertThat(uploads).hasValue(2);
 	}
 
+	@Test
+	void uploadRejectsAnAlreadyPublishedCoordinate() throws Exception {
+		CENTRAL.reset();
+		AtomicBoolean published = new AtomicBoolean();
+		CENTRAL.POST("/api/v1/publisher/upload", request -> new Response(201, "central-published", java.util.Map.of()))
+			.POST("/api/v1/publisher/status",
+					request -> Response.json(deploymentStatus(published.get() ? "PUBLISHED" : "VALIDATED")))
+			.POST("/api/v1/publisher/deployment/central-published", request -> {
+				published.set(true);
+				return new Response(204, "", java.util.Map.of());
+			});
+
+		String jobId = upload(bundleWithContent("com/example/published/1.0.0/published-1.0.0.pom", "first"));
+		awaitState(jobId, "PUBLISHED");
+
+		// The same coordinate with a different bundle is immutable upstream
+		this.mockMvc
+			.perform(uploadRequest(bundleWithContent("com/example/published/1.0.0/published-1.0.0.pom", "second")))
+			.andExpect(status().isConflict());
+	}
+
+	@Test
+	void uploadRejectsPartialOverlapWithAnActiveDeployment() throws Exception {
+		CENTRAL.reset();
+		CENTRAL.POST("/api/v1/publisher/upload", request -> new Response(201, "central-overlap", java.util.Map.of()))
+			.POST("/api/v1/publisher/status", request -> Response.json(deploymentStatus("PENDING")));
+
+		upload(bundle("com/example/overlap-a/1.0.0/overlap-a-1.0.0.pom",
+				"com/example/overlap-b/1.0.0/overlap-b-1.0.0.pom"));
+
+		// The newer bundle drops overlap-a, so superseding the active job would lose it
+		this.mockMvc.perform(uploadRequest(bundle("com/example/overlap-b/1.0.0/overlap-b-1.0.0.pom")))
+			.andExpect(status().isConflict());
+	}
+
+	@Test
+	void uploadSupersedesAnActiveDeploymentWithASuperset() throws Exception {
+		CENTRAL.reset();
+		CENTRAL.POST("/api/v1/publisher/upload", request -> new Response(201, "central-supersede", java.util.Map.of()))
+			.POST("/api/v1/publisher/status", request -> Response.json(deploymentStatus("PENDING")));
+
+		String older = upload(bundle("com/example/supersede-a/1.0.0/supersede-a-1.0.0.pom",
+				"com/example/supersede-b/1.0.0/supersede-b-1.0.0.pom"));
+		upload(bundle("com/example/supersede-a/1.0.0/supersede-a-1.0.0.pom",
+				"com/example/supersede-b/1.0.0/supersede-b-1.0.0.pom",
+				"com/example/supersede-c/1.0.0/supersede-c-1.0.0.pom"));
+
+		awaitState(older, "FAILED");
+		this.mockMvc.perform(post("/api/v1/publisher/status").param("id", older).with(csrf()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.errors.superseded[0]").exists());
+	}
+
+	@Test
+	void uploadRejectsAMalformedBundle() throws Exception {
+		this.mockMvc.perform(uploadRequest("not a zip".getBytes(StandardCharsets.UTF_8)))
+			.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void uploadRejectsACoordinateOutsideTheAllowedNamespaces() throws Exception {
+		this.mockMvc.perform(uploadRequest(bundle("org/other/demo/1.0.0/demo-1.0.0.pom")))
+			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void statusCallsAreRetriedUpToTheLimit() throws Exception {
+		CENTRAL.reset();
+		AtomicInteger statusCalls = new AtomicInteger();
+		CENTRAL.POST("/api/v1/publisher/upload", request -> new Response(201, "central-limit", java.util.Map.of()))
+			.POST("/api/v1/publisher/status", request -> {
+				statusCalls.incrementAndGet();
+				return new Response(503, "unavailable", java.util.Map.of());
+			});
+
+		String jobId = upload(bundle("com/example/limit/1.0.0/limit-1.0.0.pom"));
+		awaitState(jobId, "FAILED");
+		assertThat(statusCalls).hasValueGreaterThanOrEqualTo(5);
+	}
+
 	private String upload(byte[] bundle) throws Exception {
-		MockMultipartFile file = new MockMultipartFile("bundle", "central-bundle.zip", "application/zip", bundle);
-		MvcResult result = this.mockMvc
-			.perform(multipart("/api/v1/publisher/upload").file(file)
-				.param("name", "Deployment")
-				.param("publishingType", "AUTOMATIC")
-				.with(csrf()))
-			.andExpect(status().isCreated())
-			.andReturn();
+		MvcResult result = this.mockMvc.perform(uploadRequest(bundle)).andExpect(status().isCreated()).andReturn();
 		String jobId = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
 		assertThat(jobId).isNotBlank();
 		return jobId;
+	}
+
+	private MockMultipartHttpServletRequestBuilder uploadRequest(byte[] bundle) {
+		MockMultipartFile file = new MockMultipartFile("bundle", "central-bundle.zip", "application/zip", bundle);
+		return multipart("/api/v1/publisher/upload").file(file)
+			.param("name", "Deployment")
+			.param("publishingType", "AUTOMATIC")
+			.with(csrf());
+	}
+
+	private void awaitState(String jobId, String state) {
+		await().pollInSameThread()
+			.atMost(Duration.ofSeconds(10))
+			.untilAsserted(() -> this.mockMvc.perform(post("/api/v1/publisher/status").param("id", jobId).with(csrf()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deploymentState").value(state)));
 	}
 
 	private static String deploymentStatus(String state) {
@@ -152,11 +242,27 @@ class PublisherControllerTest {
 	}
 
 	private static byte[] bundle(String entry) throws IOException {
+		return bundleWithContent(entry, "<project/>");
+	}
+
+	private static byte[] bundleWithContent(String entry, String content) throws IOException {
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
 			zip.putNextEntry(new ZipEntry(entry));
-			zip.write("<project/>".getBytes(StandardCharsets.UTF_8));
+			zip.write(content.getBytes(StandardCharsets.UTF_8));
 			zip.closeEntry();
+		}
+		return bytes.toByteArray();
+	}
+
+	private static byte[] bundle(String... entries) throws IOException {
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+			for (String entry : entries) {
+				zip.putNextEntry(new ZipEntry(entry));
+				zip.write("<project/>".getBytes(StandardCharsets.UTF_8));
+				zip.closeEntry();
+			}
 		}
 		return bytes.toByteArray();
 	}
