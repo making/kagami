@@ -192,6 +192,10 @@ back with `Content-Type`, `Content-Length`, `Content-Encoding`, `ETag` and
 forward the upstream body; `HEAD` returns headers only. A network error to the upstream
 returns `502`.
 
+Maven Resolver probes the optional `/.meta/prefixes.txt` index when it reads metadata.
+That path is passed through for `GET` and `HEAD` instead of being validated as a
+coordinate, so the upstream's `404` is returned rather than a `400`.
+
 Snapshots are not stored locally. There is no queue, retry or rate limiting for this
 passthrough yet; those apply to the bundle flow only.
 

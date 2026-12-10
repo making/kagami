@@ -519,8 +519,9 @@ preserved, and Kagami authenticates to the upstream with the target's Basic cred
 The response status and body are returned as-is. The version must end with `-SNAPSHOT`;
 release versions use the bundle upload instead. Path traversal, empty segments and
 backslashes are rejected with `400`, and coordinates outside the allowed namespaces are
-rejected with `403`. Other methods return `405`. Artifacts are streamed and not stored
-locally.
+rejected with `403`. Other methods return `405`. Maven Resolver's optional
+`/.meta/prefixes.txt` probe is passed through for `GET` and `HEAD`. Artifacts are
+streamed and not stored locally.
 
 A bundle is identified by its SHA-256, so uploading the same bundle again returns the
 same job. When a newer bundle contains every coordinate of an older job that has not

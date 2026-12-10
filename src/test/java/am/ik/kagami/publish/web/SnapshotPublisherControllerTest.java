@@ -144,6 +144,14 @@ class SnapshotPublisherControllerTest {
 	}
 
 	@Test
+	void getPrefixesMetadataIsPassedThrough() throws Exception {
+		CENTRAL.reset();
+		CENTRAL.GET(UPSTREAM + "/.meta/prefixes.txt", request -> new Response(404, "", Map.of()));
+
+		this.mockMvc.perform(get("/api/v1/publisher/snapshots/.meta/prefixes.txt")).andExpect(status().isNotFound());
+	}
+
+	@Test
 	void getStreamsTheUpstreamBodyAndForwardsRelevantHeaders() throws Exception {
 		CENTRAL.reset();
 		CENTRAL.GET(UPSTREAM + "/com/example/demo/1.0.0-SNAPSHOT/maven-metadata.xml", request -> new Response(200,

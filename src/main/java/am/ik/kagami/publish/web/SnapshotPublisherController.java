@@ -47,6 +47,9 @@ public class SnapshotPublisherController {
 
 	private static final String SNAPSHOT_PATH = "/api/v1/publisher/snapshots";
 
+	/** Maven Resolver probes this optional prefixes index when reading metadata. */
+	private static final String PREFIXES_METADATA = ".meta/prefixes.txt";
+
 	/**
 	 * Response headers forwarded from the upstream. Everything else, including
 	 * {@code Set-Cookie} and hop-by-hop headers, is dropped.
@@ -81,6 +84,16 @@ public class SnapshotPublisherController {
 			requestUri = requestUri.substring(contextPath.length());
 		}
 		String repositoryPath = decodePath(requestUri);
+		if (PREFIXES_METADATA.equals(repositoryPath)) {
+			// Maven Resolver probes the optional prefixes index; pass it through so that
+			// the
+			// upstream's 404 is returned instead of a validation error.
+			if (!"GET".equals(request.getMethod()) && !"HEAD".equals(request.getMethod())) {
+				throw new PublishRejectedException(HttpStatus.METHOD_NOT_ALLOWED, "The prefixes index is read-only");
+			}
+			forward(request, response, target, repositoryPath);
+			return;
+		}
 		SnapshotPath path = SnapshotPath.parse(repositoryPath);
 		PublishNamespaces.of(target, PublishNamespaces.tokenNamespaces(authentication)).validate(path.groupId());
 		forward(request, response, target, repositoryPath);
