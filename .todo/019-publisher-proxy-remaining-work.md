@@ -6,8 +6,9 @@ The transparent publisher proxy (`am.ik.kagami.publish`) implements bundle intak
 `/api/v1/publisher/**` protocol, persistence, rate limiting, retry, supersede and the
 egress worker. These items from `docs/publisher-proxy.md` remain:
 
-- Metrics and a web UI: queue depth and age, `429`/`503` counts, current adaptive rate,
-  jobs per state, and the last error per job. Add a notification on terminal `FAILED`.
+- A notification or webhook on terminal `FAILED`. The metrics and web UI part is done:
+  the administration page at `/admin/publisher` shows queue depth and age, `429`/`503`
+  counts, the adaptive rate, jobs per state and the last error per job.
 - Shared job store for multiple Kagami instances: atomic sequence allocation and
   compare-and-set on the coordinate owner map. The current store is in-process with JSON
   persistence and targets a single instance.

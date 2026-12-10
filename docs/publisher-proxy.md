@@ -368,13 +368,21 @@ the outcome predictable.
 
 ## Observability
 
-Metrics and UI:
+Administrators holding `artifacts:admin` can open the read-only status page at
+`/admin/publisher`. It refreshes every 5 seconds through `/app/admin/publisher` and shows:
 
-- queue depth and age of the oldest queued job;
-- `429` and `503` counts, current adaptive rate, and cooldown remaining;
-- jobs per state, per target;
-- last error per job, visible in the job status response and the web UI;
-- notification or webhook on terminal `FAILED`.
+- whether a publisher target is configured and which target receives uploads;
+- queue depth and the age of the oldest queued job;
+- the number of jobs in each state;
+- `429` and `503` counts since startup;
+- the current adaptive rate per target and the wait until the next permit;
+- the latest 100 jobs, newest first, with their short id, state, target, GAVs, attempts,
+  last error and last update time.
+
+The page only reads the job store, the worker queue and the rate limiters, so it does not
+consume a rate-limit permit or change a job.
+
+A notification or webhook on terminal `FAILED` is not implemented yet.
 
 ## Configuration Sketch
 

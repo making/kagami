@@ -686,7 +686,9 @@ change beyond `centralBaseUrl` is required.
 A newer bundle that contains every coordinate of an active deployment supersedes it, so
 the latest run wins. Coordinates that are already published are immutable and rejected
 with `409`, as is a partial overlap with an active deployment. The job store is
-in-process and targets a single Kagami instance.
+in-process and targets a single Kagami instance. Administrators can follow the queue, job
+states, adaptive rate and last errors on the read-only `/admin/publisher` page (requires
+`artifacts:admin`).
 
 For `-SNAPSHOT` versions the plugin runs a plain Maven deploy to `centralSnapshotsUrl`
 instead of uploading a bundle. Kagami forwards those `PUT` requests (and `GET`/`HEAD`

@@ -41,16 +41,44 @@ final class PublishRateLimiter {
 	 */
 	synchronized Duration nextDelay() {
 		Instant now = this.clock.instant();
-		double elapsedMinutes = Duration.between(this.lastRefill, now).toMillis() / 60_000.0;
-		this.tokens = Math.min(this.burst, this.tokens + elapsedMinutes * this.permitsPerMinute * this.factor);
+		this.tokens = refilledTokens(now);
 		this.lastRefill = now;
 		if (this.tokens >= 1.0) {
 			this.tokens -= 1.0;
 			return Duration.ZERO;
 		}
-		double effectivePermitsPerMinute = Math.max(this.permitsPerMinute * this.factor, 0.01);
-		double seconds = (1.0 - this.tokens) * 60.0 / effectivePermitsPerMinute;
+		double seconds = (1.0 - this.tokens) * 60.0 / currentEffectivePermitsPerMinute();
 		return Duration.ofMillis((long) Math.ceil(seconds * 1000));
+	}
+
+	/**
+	 * The current effective rate after adaptation.
+	 * @return the permits per minute that would be granted now
+	 */
+	synchronized double effectivePermitsPerMinute() {
+		return currentEffectivePermitsPerMinute();
+	}
+
+	/**
+	 * The time until the next permit becomes available, without consuming one.
+	 * @return the wait, zero when a permit is available now
+	 */
+	synchronized Duration nextPermitIn() {
+		double available = refilledTokens(this.clock.instant());
+		if (available >= 1.0) {
+			return Duration.ZERO;
+		}
+		double seconds = (1.0 - available) * 60.0 / currentEffectivePermitsPerMinute();
+		return Duration.ofMillis((long) Math.ceil(seconds * 1000));
+	}
+
+	private double refilledTokens(Instant now) {
+		double elapsedMinutes = Duration.between(this.lastRefill, now).toMillis() / 60_000.0;
+		return Math.min(this.burst, this.tokens + elapsedMinutes * this.permitsPerMinute * this.factor);
+	}
+
+	private double currentEffectivePermitsPerMinute() {
+		return Math.max(this.permitsPerMinute * this.factor, 0.01);
 	}
 
 	/**

@@ -1,0 +1,129 @@
+{{#status}}
+{{^enabled}}
+<div class="panel">
+  <div class="panel-head">
+    <h2 class="registry-label panel-head-label">Publisher</h2>
+    <span class="registry-label panel-head-meta">disabled</span>
+  </div>
+  <div class="section-head">
+    <div class="alert alert-info" role="status">The publisher proxy is not configured.</div>
+  </div>
+</div>
+{{/enabled}}
+{{#enabled}}
+<div class="panel">
+  <div class="panel-head">
+    <h2 class="registry-label panel-head-label">Publisher</h2>
+    <span class="registry-label panel-head-meta">read-only</span>
+  </div>
+  <table class="registry-table">
+    <tbody>
+      <tr>
+        <td class="registry-label text-left">Receives uploads</td>
+        <td class="row-value text-left">{{primaryTarget}}</td>
+      </tr>
+      <tr>
+        <td class="registry-label text-left">Configured targets</td>
+        <td class="row-value text-left">{{targetList}}</td>
+      </tr>
+      <tr>
+        <td class="registry-label text-left">Queue depth</td>
+        <td class="row-value text-left">{{queueDepth}}</td>
+      </tr>
+      <tr>
+        <td class="registry-label text-left">Oldest queued job</td>
+        <td class="row-value text-left">{{oldestQueuedAgeLabel}}</td>
+      </tr>
+      <tr>
+        <td class="registry-label text-left">Retryable upstream errors</td>
+        <td class="row-value text-left">429: {{retries429}} / 503: {{retries503}}</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h2 class="registry-label panel-head-label">Jobs by State</h2>
+    <span class="registry-label panel-head-meta">since startup</span>
+  </div>
+  <table class="registry-table">
+    <thead>
+      <tr>
+        {{#stateCounts}}<th class="registry-label">{{state}}</th>{{/stateCounts}}
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        {{#stateCounts}}<td class="row-value">{{count}}</td>{{/stateCounts}}
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h2 class="registry-label panel-head-label">Rate Limiting</h2>
+    <span class="registry-label panel-head-meta">adaptive</span>
+  </div>
+  <table class="registry-table">
+    <thead>
+      <tr>
+        <th class="registry-label text-left">Target</th>
+        <th class="registry-label">Effective permits / minute</th>
+        <th class="registry-label">Next permit</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#rateRows}}
+      <tr>
+        <td class="row-value text-left">{{targetId}}</td>
+        <td class="row-value">{{permitsPerMinute}}</td>
+        <td class="row-value">{{nextPermitIn}}</td>
+      </tr>
+      {{/rateRows}}
+    </tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h2 class="registry-label panel-head-label">Publish Jobs</h2>
+    <span class="registry-label panel-head-meta">{{jobsLabel}}</span>
+  </div>
+  {{#hasJobs}}
+  <table class="registry-table">
+    <thead>
+      <tr>
+        <th class="registry-label text-left">Job</th>
+        <th class="registry-label">State</th>
+        <th class="registry-label text-left">Target</th>
+        <th class="registry-label text-left">GAVs</th>
+        <th class="registry-label">Attempts</th>
+        <th class="registry-label text-left">Last Error</th>
+        <th class="registry-label">Updated</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#jobs}}
+      <tr>
+        <td class="row-value text-left" title="{{id}}">{{shortId}}</td>
+        <td><span class="registry-label badge-format">{{state}}</span></td>
+        <td class="row-value text-left">{{targetId}}</td>
+        <td class="text-left">{{#gavs}}<div class="row-url">{{.}}</div>{{/gavs}}</td>
+        <td class="row-value">{{attempts}}</td>
+        <td class="row-value text-left">{{#lastError}}{{lastError}}{{/lastError}}{{^lastError}}&mdash;{{/lastError}}</td>
+        <td class="row-value">{{updatedAtLabel}}</td>
+      </tr>
+      {{/jobs}}
+    </tbody>
+  </table>
+  {{/hasJobs}}
+  {{^hasJobs}}
+  <div class="section-head">
+    <div class="alert alert-info" role="status">No publish jobs.</div>
+  </div>
+  {{/hasJobs}}
+</div>
+{{/enabled}}
+{{/status}}

@@ -1,0 +1,23 @@
+{{>layouts/head}}
+{{>fragments/warn-banner}}
+<div class="page">
+  <div class="section-line registry-label">
+    <a href="/admin" class="registry-label">&larr; Administration</a>
+    <span>/ Publisher Status</span>
+  </div>
+
+  <header class="page-head">
+    <div class="page-head-title">
+      <span class="page-head-mark">PX</span>
+      <h1>Publisher <span class="hero-title-gradient">Status</span></h1>
+    </div>
+    <p class="page-head-sub">Read-only view of the Maven Central publisher proxy</p>
+  </header>
+
+  <div id="publisher-status" hx-get="/app/admin/publisher" hx-trigger="load, every 5s" hx-swap="innerHTML">
+    {{>fragments/publisher-status}}
+  </div>
+
+  {{>layouts/footer}}
+</div>
+{{>layouts/tail}}

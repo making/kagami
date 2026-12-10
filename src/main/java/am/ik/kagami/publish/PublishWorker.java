@@ -8,6 +8,8 @@ import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
@@ -18,6 +20,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +55,10 @@ public class PublishWorker {
 	private final Map<String, PublishRateLimiter> rateLimiters = new ConcurrentHashMap<>();
 
 	private final BlockingQueue<String> queue = new LinkedBlockingQueue<>();
+
+	private final AtomicLong retries429 = new AtomicLong();
+
+	private final AtomicLong retries503 = new AtomicLong();
 
 	private final ExecutorService workerExecutor = Executors
 		.newSingleThreadExecutor(Thread.ofVirtual().name("kagami-publish-worker").factory());
@@ -107,6 +114,42 @@ public class PublishWorker {
 		if (!this.queue.contains(jobId)) {
 			this.queue.add(jobId);
 		}
+	}
+
+	/**
+	 * The number of job ids waiting in the worker queue. Jobs scheduled for a retry and
+	 * jobs being processed are not part of this count.
+	 * @return the queue depth
+	 */
+	public int queueDepth() {
+		return this.queue.size();
+	}
+
+	/**
+	 * The number of {@code 429} responses received since startup.
+	 * @return the count
+	 */
+	public long retries429() {
+		return this.retries429.get();
+	}
+
+	/**
+	 * The number of {@code 503} responses received since startup.
+	 * @return the count
+	 */
+	public long retries503() {
+		return this.retries503.get();
+	}
+
+	/**
+	 * A read-only view of the adaptive rate of every configured target.
+	 * @return the rate status by target id
+	 */
+	public Map<String, PublishStatus.RateStatus> rateStatuses() {
+		Map<String, PublishStatus.RateStatus> statuses = new LinkedHashMap<>();
+		this.rateLimiters.forEach((targetId, limiter) -> statuses.put(targetId,
+				new PublishStatus.RateStatus(limiter.effectivePermitsPerMinute(), limiter.nextPermitIn())));
+		return Collections.unmodifiableMap(statuses);
 	}
 
 	/**
@@ -458,7 +501,11 @@ public class PublishWorker {
 	 */
 	private @Nullable PublishJob countAttempt(PublishJob job, CentralPublishException e) {
 		if (e.statusCode() == 429) {
+			this.retries429.incrementAndGet();
 			rateLimiter(job.targetId()).onThrottled();
+		}
+		else if (e.statusCode() == 503) {
+			this.retries503.incrementAndGet();
 		}
 		PublishTarget target = this.targets.get(job.targetId());
 		int maxAttempts = target == null ? 0 : target.retry().maxAttempts();
