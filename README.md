@@ -16,7 +16,8 @@ A mirror server for Maven, npm and PyPI repositories built with Spring Boot. Kag
 - **Pluggable Storage**: Local file system (default) or Amazon S3 / S3-compatible object storage
 - **Multiple Repository Support**: Configure multiple remote repositories with individual settings
 - **Maven, npm and PyPI Mirrors**: A repository serves one format; npm packuments and PyPI simple indexes are rewritten so that clients download tarballs and wheels through the mirror
-- **Read-Only Registry Mirrors**: Uploads are not stored; a publish request is rejected with `405`
+- **Read-Only Registry Mirrors**: Uploads to `/artifacts/**` are not stored; a publish request is rejected with `405`. Maven Central deployments are accepted through the separate publisher proxy below
+- **Maven Central Publishing Proxy**: Accepts deployment bundles from `central-publishing-maven-plugin` and forwards them asynchronously to the Sonatype Central Portal with server-side credentials, paced uploads and `429`/`503` retries
 - **Private Repository Support**: JWT-based authentication for secure repository access
 - **REST API**: Simple REST endpoints for artifact retrieval and cache management
 - **Web Dashboard**: Server-rendered UI built with htmx for repository browsing and management with unified header navigation
@@ -620,6 +621,72 @@ export no_proxy=localhost,127.0.0.1,.internal.company.com
 - The JDK refuses to send Basic credentials over a tunneled connection by default. If an
   https repository is behind a proxy requiring authentication, start Kagami with
   `-Djdk.http.auth.tunneling.disabledSchemes=`
+
+### Publishing to Maven Central
+
+Kagami can act as a transparent write-side proxy for `central-publishing-maven-plugin`.
+A CI job uploads the deployment bundle to Kagami and gets a job id immediately; a
+background worker then uploads, validates and publishes it against the Sonatype Central
+Portal with server-side credentials. This absorbs the shared-runner `429` failures the
+plugin does not retry: uploads are paced through one global bucket per target and
+`429`/`503` responses are retried with backoff while the build has already returned.
+
+```properties
+# The first target receives every upload (the client protocol has no target selector)
+kagami.publish.targets.central.base-url=https://central.sonatype.com
+kagami.publish.targets.central.username=${CENTRAL_USERNAME}
+kagami.publish.targets.central.token=${CENTRAL_TOKEN}
+# Group ID prefixes the target accepts; empty accepts every namespace
+kagami.publish.targets.central.allowed-namespaces=com.example
+kagami.publish.targets.central.rate.permits-per-minute=10
+kagami.publish.targets.central.rate.burst=2
+kagami.publish.targets.central.retry.max-attempts=20
+kagami.publish.targets.central.retry.initial-delay=30s
+kagami.publish.targets.central.retry.max-delay=30m
+kagami.publish.targets.central.auto-publish=true
+kagami.publish.targets.central.retention.failed-bundles=7d
+# Status polling interval and the sweep that purges old bundles and jobs
+kagami.publish.poll-interval=5s
+kagami.publish.cleanup-interval=1h
+```
+
+Point the plugin at Kagami and use a Kagami token, not the Central user token:
+
+```xml
+<plugin>
+  <groupId>org.sonatype.central</groupId>
+  <artifactId>central-publishing-maven-plugin</artifactId>
+  <version>...</version>
+  <extensions>true</extensions>
+  <configuration>
+    <centralBaseUrl>https://kagami.example.com</centralBaseUrl>
+    <publishingServerId>kagami</publishingServerId>
+    <!-- Return as soon as Kagami has accepted the bundle -->
+    <waitUntil>uploaded</waitUntil>
+  </configuration>
+</plugin>
+```
+
+```xml
+<server>
+  <id>kagami</id>
+  <username>ci</username>
+  <password>${env.KAGAMI_PUBLISH_TOKEN}</password>
+</server>
+```
+
+Generate the token in the web UI with the `artifacts:publish` scope. It may also carry
+allowed group ID prefixes, which are enforced in addition to the target's
+`allowed-namespaces`. The plugin's `UserToken` scheme is accepted as well, so no client
+change beyond `centralBaseUrl` is required.
+
+A newer bundle that contains every coordinate of an active deployment supersedes it, so
+the latest run wins. Coordinates that are already published are immutable and rejected
+with `409`, as is a partial overlap with an active deployment. The job store is
+in-process and targets a single Kagami instance.
+
+See [docs/publisher-proxy.md](docs/publisher-proxy.md) for the design and
+[docs/api.md](docs/api.md#publishing-to-maven-central) for the endpoints.
 
 ## API Usage
 
