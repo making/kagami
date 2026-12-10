@@ -31,7 +31,7 @@ public record Gav(String groupId, String artifactId, String version) implements 
 	 * {@code namespace + "."}
 	 */
 	public boolean isWithin(String namespace) {
-		return this.groupId.equals(namespace) || this.groupId.startsWith(namespace + ".");
+		return PublishNamespaces.isWithin(this.groupId, namespace);
 	}
 
 	/**

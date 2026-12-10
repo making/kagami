@@ -41,11 +41,9 @@ throttling without failing the build.
 ## Non-Goals
 
 - Publishing to Maven Central through the legacy OSSRH staging repository with per-file
-  HTTP `PUT`. The design accepts the bundle produced by the plugin, not individual
-  artifacts.
-- Snapshot deployments. The plugin sends snapshots to `centralSnapshotsUrl`, which is a
-  raw Maven repository. The proxy rejects snapshot uploads explicitly rather than sending
-  them to Central.
+  HTTP `PUT` for releases. The bundle flow accepts the bundle produced by the plugin, not
+  individual release artifacts. SNAPSHOT versions are the exception and use a separate
+  passthrough described below.
 - Replacing Central's validation. Kagami forwards validation errors; it does not
   reimplement the rules.
 - Overwriting a GAV that Central has already published. Central artifacts are immutable.
@@ -134,6 +132,7 @@ token is configured on Kagami and never leaves the server.
   <extensions>true</extensions>
   <configuration>
     <centralBaseUrl>https://kagami.example.com</centralBaseUrl>
+    <centralSnapshotsUrl>https://kagami.example.com/api/v1/publisher/snapshots</centralSnapshotsUrl>
     <publishingServerId>kagami</publishingServerId>
     <!-- CI exits after Kagami accepts the bundle; publishing continues server side -->
     <waitUntil>uploaded</waitUntil>
@@ -156,6 +155,45 @@ The `settings.xml` server entry holds the Kagami token, not the Central token:
 the upstream is throttled. If `waitUntil` stays at its default `VALIDATED`, the plugin
 polls for up to `waitMaxTime` (default 1800 seconds) and fails the build on timeout even
 though Kagami keeps retrying.
+
+### Snapshot deployments
+
+`central-publishing-maven-plugin` does not use the bundle flow for `-SNAPSHOT` versions.
+It runs a normal Maven deploy: HTTP `PUT` of jars, poms, checksums, signatures and
+`maven-metadata.xml` to `centralSnapshotsUrl` (default
+`https://central.sonatype.com/repository/maven-snapshots/`) with the credentials of
+`publishingServerId`. When that server id points at Kagami, these requests would go to
+Central with the Kagami token and fail.
+
+Pointing `centralSnapshotsUrl` at Kagami routes them through this endpoint:
+
+| Path | Methods | Purpose |
+| --- | --- | --- |
+| `/api/v1/publisher/snapshots/{path}` | `GET`, `HEAD`, `PUT` | Maven repository path, e.g. `com/example/demo/1.0.0-SNAPSHOT/demo-1.0.0-20260101.120000-1.jar` |
+| `/api/v1/publisher/snapshots` | `GET`, `HEAD`, `PUT` | Same passthrough with an empty repository path, which is rejected with `400` |
+
+The request method, body and `Content-Type` are preserved, and the body is streamed to
+the upstream. Kagami authenticates to the upstream with HTTP Basic
+`base64(username + ":" + token)` from the target, never with the client's
+`Authorization` header. Validation happens before any upstream request:
+
+- The path must be `<group path>/<artifact>/<version>/<file>` with a version ending in
+  `-SNAPSHOT`, or artifact level `<group path>/<artifact>/maven-metadata.xml` (and its
+  checksums). A non-SNAPSHOT version is rejected with `400` because releases use the
+  bundle flow.
+- `..`, empty segments and backslashes are rejected with `400`.
+- The target's `allowed-namespaces` and, for a JWT with a `kagami:namespaces` claim, the
+  token's namespaces are enforced with `403`.
+- No target configured returns `404`.
+
+The upstream status is passed through unchanged; response bodies of `GET` are streamed
+back with `Content-Type`, `Content-Length`, `Content-Encoding`, `ETag` and
+`Last-Modified`, while `Set-Cookie` and hop-by-hop headers are dropped. `GET` and `PUT`
+forward the upstream body; `HEAD` returns headers only. A network error to the upstream
+returns `502`.
+
+Snapshots are not stored locally. There is no queue, retry or rate limiting for this
+passthrough yet; those apply to the bundle flow only.
 
 ## Job Model
 
@@ -344,6 +382,7 @@ kagami:
         base-url: https://central.sonatype.com
         username: ${CENTRAL_USERNAME}
         token: ${CENTRAL_TOKEN}
+        snapshots-url: https://central.sonatype.com/repository/maven-snapshots/
         allowed-namespaces: [com.example]
         rate:
           permits-per-minute: 10

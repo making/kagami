@@ -636,6 +636,8 @@ plugin does not retry: uploads are paced through one global bucket per target an
 kagami.publish.targets.central.base-url=https://central.sonatype.com
 kagami.publish.targets.central.username=${CENTRAL_USERNAME}
 kagami.publish.targets.central.token=${CENTRAL_TOKEN}
+# SNAPSHOT versions are deployed through this repository URL
+kagami.publish.targets.central.snapshots-url=https://central.sonatype.com/repository/maven-snapshots/
 # Group ID prefixes the target accepts; empty accepts every namespace
 kagami.publish.targets.central.allowed-namespaces=com.example
 kagami.publish.targets.central.rate.permits-per-minute=10
@@ -660,6 +662,7 @@ Point the plugin at Kagami and use a Kagami token, not the Central user token:
   <extensions>true</extensions>
   <configuration>
     <centralBaseUrl>https://kagami.example.com</centralBaseUrl>
+    <centralSnapshotsUrl>https://kagami.example.com/api/v1/publisher/snapshots</centralSnapshotsUrl>
     <publishingServerId>kagami</publishingServerId>
     <!-- Return as soon as Kagami has accepted the bundle -->
     <waitUntil>uploaded</waitUntil>
@@ -684,6 +687,12 @@ A newer bundle that contains every coordinate of an active deployment supersedes
 the latest run wins. Coordinates that are already published are immutable and rejected
 with `409`, as is a partial overlap with an active deployment. The job store is
 in-process and targets a single Kagami instance.
+
+For `-SNAPSHOT` versions the plugin runs a plain Maven deploy to `centralSnapshotsUrl`
+instead of uploading a bundle. Kagami forwards those `PUT` requests (and `GET`/`HEAD`
+reads) to the target's `snapshots-url` with the server-side Central credentials.
+The version must end with `-SNAPSHOT`, and the target's `allowed-namespaces` and the
+token's namespaces apply as for bundles. Artifacts are streamed and not stored locally.
 
 See [docs/publisher-proxy.md](docs/publisher-proxy.md) for the design and
 [docs/api.md](docs/api.md#publishing-to-maven-central) for the endpoints.

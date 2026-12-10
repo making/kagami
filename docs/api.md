@@ -463,6 +463,7 @@ Kagami and use a Kagami token, not the Central user token:
   <extensions>true</extensions>
   <configuration>
     <centralBaseUrl>https://kagami.example.com</centralBaseUrl>
+    <centralSnapshotsUrl>https://kagami.example.com/api/v1/publisher/snapshots</centralSnapshotsUrl>
     <publishingServerId>kagami</publishingServerId>
     <waitUntil>uploaded</waitUntil>
   </configuration>
@@ -480,6 +481,15 @@ Kagami and use a Kagami token, not the Central user token:
 `waitUntil=uploaded` makes the build return as soon as Kagami has stored the bundle.
 Kagami then uploads, validates and publishes asynchronously, retrying `429` and `503`
 with backoff.
+
+Kagami forwards the requests to the upstream configured by
+`kagami.publish.targets.<id>.snapshots-url`, which defaults to
+`https://central.sonatype.com/repository/maven-snapshots/`. Set it to another Maven
+SNAPSHOT repository to use a different upstream.
+
+```properties
+kagami.publish.targets.central.snapshots-url=https://central.sonatype.com/repository/maven-snapshots/
+```
 
 ### POST /api/v1/publisher/upload
 Multipart upload with the part name `bundle` and the query parameters `name` and
@@ -499,6 +509,18 @@ Publishes a validated deployment.
 
 ### DELETE /api/v1/publisher/deployment/{id}
 Deletes an unpublished deployment.
+
+### GET, HEAD, PUT /api/v1/publisher/snapshots/{path}
+Transparent passthrough to the upstream Maven SNAPSHOT repository. `{path}` is the
+repository path, for example
+`com/example/demo/1.0.0-SNAPSHOT/demo-1.0.0-20260101.120000-1.jar` or
+`com/example/demo/maven-metadata.xml`. The request method, body and `Content-Type` are
+preserved, and Kagami authenticates to the upstream with the target's Basic credentials.
+The response status and body are returned as-is. The version must end with `-SNAPSHOT`;
+release versions use the bundle upload instead. Path traversal, empty segments and
+backslashes are rejected with `400`, and coordinates outside the allowed namespaces are
+rejected with `403`. Other methods return `405`. Artifacts are streamed and not stored
+locally.
 
 A bundle is identified by its SHA-256, so uploading the same bundle again returns the
 same job. When a newer bundle contains every coordinate of an older job that has not

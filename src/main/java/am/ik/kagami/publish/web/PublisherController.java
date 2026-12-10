@@ -2,10 +2,10 @@ package am.ik.kagami.publish.web;
 
 import am.ik.kagami.publish.Gav;
 import am.ik.kagami.publish.PublishJob;
+import am.ik.kagami.publish.PublishNamespaces;
 import am.ik.kagami.publish.PublishRejectedException;
 import am.ik.kagami.publish.PublishService;
 import am.ik.kagami.publish.PublishState;
-import am.ik.kagami.token.KagamiJwtClaims;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
@@ -15,7 +15,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -62,21 +61,9 @@ public class PublisherController {
 			@RequestParam(required = false) @Nullable String userId, Authentication authentication) throws IOException {
 		try (InputStream inputStream = bundle.getInputStream()) {
 			PublishJob job = this.publishService.accept(inputStream, name, publishingType,
-					tokenNamespaces(authentication));
+					PublishNamespaces.tokenNamespaces(authentication));
 			return ResponseEntity.status(HttpStatus.CREATED).contentType(MediaType.TEXT_PLAIN).body(job.id());
 		}
-	}
-
-	/**
-	 * The group ID prefixes granted to a JWT token. An empty list means the token has no
-	 * per-token namespace restriction.
-	 */
-	private static List<String> tokenNamespaces(Authentication authentication) {
-		if (authentication instanceof JwtAuthenticationToken jwt) {
-			List<String> namespaces = jwt.getToken().getClaimAsStringList(KagamiJwtClaims.NAMESPACES);
-			return namespaces == null ? List.of() : namespaces;
-		}
-		return List.of();
 	}
 
 	/**

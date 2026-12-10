@@ -106,8 +106,8 @@ public class MockServer implements AutoCloseable {
 		server.stop(0);
 	}
 
-	public record Request(HttpMethod method, String path, Map<String, String> queryParams,
-			Map<String, String> headers) {
+	public record Request(HttpMethod method, String path, Map<String, String> queryParams, Map<String, String> headers,
+			byte[] body) {
 		public static Request from(HttpExchange exchange) {
 			HttpMethod method = HttpMethod.valueOf(exchange.getRequestMethod());
 			URI uri = exchange.getRequestURI();
@@ -119,7 +119,14 @@ public class MockServer implements AutoCloseable {
 					headers.put(name, values.getFirst());
 				}
 			});
-			return new Request(method, path, queryParams, Map.copyOf(headers));
+			byte[] body;
+			try {
+				body = exchange.getRequestBody().readAllBytes();
+			}
+			catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+			return new Request(method, path, queryParams, Map.copyOf(headers), body);
 		}
 
 		/**

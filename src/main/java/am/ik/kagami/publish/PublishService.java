@@ -193,16 +193,9 @@ public class PublishService {
 	}
 
 	private static void validateNamespaces(Set<Gav> gavs, PublishTarget target, List<String> tokenNamespaces) {
-		List<String> targetNamespaces = target.allowedNamespaces();
+		PublishNamespaces namespaces = PublishNamespaces.of(target, tokenNamespaces);
 		for (Gav gav : gavs) {
-			if (!targetNamespaces.isEmpty() && targetNamespaces.stream().noneMatch(gav::isWithin)) {
-				throw new PublishRejectedException(HttpStatus.FORBIDDEN,
-						"The group ID %s is not in the allowed namespaces".formatted(gav.groupId()));
-			}
-			if (!tokenNamespaces.isEmpty() && tokenNamespaces.stream().noneMatch(gav::isWithin)) {
-				throw new PublishRejectedException(HttpStatus.FORBIDDEN,
-						"The group ID %s is not in the namespaces granted to the token".formatted(gav.groupId()));
-			}
+			namespaces.validate(gav.groupId());
 		}
 	}
 

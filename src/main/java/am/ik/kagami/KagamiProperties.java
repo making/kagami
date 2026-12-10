@@ -925,6 +925,9 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 	 * @param baseUrl the upstream base URL, e.g. {@code https://central.sonatype.com}
 	 * @param username the upstream user name
 	 * @param token the upstream user token
+	 * @param snapshotsUrl the upstream SNAPSHOT repository URL that receives {@code PUT}
+	 * requests outside the bundle flow; defaults to
+	 * {@code https://central.sonatype.com/repository/maven-snapshots/}
 	 * @param allowedNamespaces the group ID prefixes this target accepts; an empty list
 	 * accepts every namespace
 	 * @param rate the outbound rate limit
@@ -935,6 +938,7 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 	 * @param retention the retention policy of temporary bundles
 	 */
 	public record PublishTarget(String baseUrl, String username, String token,
+			@DefaultValue("https://central.sonatype.com/repository/maven-snapshots/") String snapshotsUrl,
 			@DefaultValue List<String> allowedNamespaces, @DefaultValue PublishRate rate,
 			@DefaultValue PublishRetry retry, @DefaultValue("true") boolean autoPublish,
 			@DefaultValue("superset-only") String supersede, @DefaultValue PublishRetention retention) {
@@ -943,6 +947,7 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 			Objects.requireNonNull(baseUrl, "baseUrl is required");
 			Objects.requireNonNull(username, "username is required");
 			Objects.requireNonNull(token, "token is required");
+			Objects.requireNonNull(snapshotsUrl, "snapshotsUrl is required");
 			allowedNamespaces = allowedNamespaces == null ? List.of() : List.copyOf(allowedNamespaces);
 			Objects.requireNonNull(rate, "rate is required");
 			Objects.requireNonNull(retry, "retry is required");
