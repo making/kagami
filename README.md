@@ -390,6 +390,17 @@ The base64 format is particularly useful in container environments where file mo
 
 For more information on configuration value conversion, see the [Spring Boot documentation](https://docs.spring.io/spring-boot/reference/features/external-config.html#features.external-config.typesafe-configuration-properties.conversion.base64).
 
+### Token Validity
+
+The longest token validity accepted by `POST /token` and the web token form is
+configurable. JWT tokens cannot be revoked, so pick an upper bound that fits your
+security policy.
+
+```properties
+# Maximum accepted token validity (default: 3650d, 10 years)
+kagami.token.max-validity=3650d
+```
+
 ### Web UI Authentication
 
 #### Simple Authentication (Form-based)

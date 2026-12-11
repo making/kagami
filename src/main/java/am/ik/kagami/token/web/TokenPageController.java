@@ -116,9 +116,9 @@ public class TokenPageController {
 		Duration validity;
 		try {
 			validity = switch (unit) {
-				case "days" -> Durations.days(duration, TokenIssuer.MAX_VALIDITY_HOURS / 24, "Duration");
-				case "months" -> Durations.months(duration, TokenIssuer.MAX_VALIDITY_HOURS / (24 * 30), "Duration");
-				default -> Durations.hours(duration, TokenIssuer.MAX_VALIDITY_HOURS, "Duration");
+				case "days" -> Durations.days(duration, this.tokenIssuer.maxValidity(), "Duration");
+				case "months" -> Durations.months(duration, this.tokenIssuer.maxValidity(), "Duration");
+				default -> Durations.hours(duration, this.tokenIssuer.maxValidity(), "Duration");
 			};
 		}
 		catch (IllegalArgumentException e) {

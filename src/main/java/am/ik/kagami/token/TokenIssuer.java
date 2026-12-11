@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import am.ik.kagami.KagamiProperties;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
@@ -22,20 +23,26 @@ import com.nimbusds.jwt.JWTClaimsSet;
 @Service
 public class TokenIssuer {
 
-	/** The longest token validity accepted, in hours. */
-	public static final long MAX_VALIDITY_HOURS = 24 * 365;
-
 	private static final Duration MIN_VALIDITY = Duration.ofHours(1);
-
-	private static final Duration MAX_VALIDITY = Duration.ofHours(MAX_VALIDITY_HOURS);
 
 	private final TokenSigner tokenSigner;
 
 	private final InstantSource instantSource;
 
-	public TokenIssuer(TokenSigner tokenSigner, InstantSource instantSource) {
+	private final Duration maxValidity;
+
+	public TokenIssuer(TokenSigner tokenSigner, InstantSource instantSource, KagamiProperties properties) {
 		this.tokenSigner = tokenSigner;
 		this.instantSource = instantSource;
+		this.maxValidity = properties.token().maxValidity();
+	}
+
+	/**
+	 * The longest token validity accepted, from {@code kagami.token.max-validity}.
+	 * @return the maximum validity
+	 */
+	public Duration maxValidity() {
+		return this.maxValidity;
 	}
 
 	/**
@@ -44,6 +51,7 @@ public class TokenIssuer {
 	 * @return the serialized JWT
 	 */
 	public String issue(TokenRequest request) {
+		requireValidValidity(request.validity());
 		Instant issueAt = this.instantSource.instant();
 		Instant expiresAt = issueAt.plus(request.validity());
 		JWTClaimsSet claimsSet = new JWTClaimsSet.Builder().expirationTime(Date.from(expiresAt))
@@ -56,6 +64,13 @@ public class TokenIssuer {
 			.claim(KagamiJwtClaims.NAMESPACES, request.namespaces())
 			.build();
 		return this.tokenSigner.sign(claimsSet).serialize();
+	}
+
+	private void requireValidValidity(Duration validity) {
+		if (validity.compareTo(MIN_VALIDITY) < 0 || validity.compareTo(this.maxValidity) > 0) {
+			throw new IllegalArgumentException(
+					"Token validity must be between 1 and %d hours.".formatted(this.maxValidity.toHours()));
+		}
 	}
 
 	/**
@@ -80,10 +95,6 @@ public class TokenIssuer {
 			Objects.requireNonNull(userName, "userName is required");
 			Objects.requireNonNull(namespaces, "namespaces is required");
 			namespaces = normalizeNamespaces(namespaces);
-			if (validity.compareTo(MIN_VALIDITY) < 0 || validity.compareTo(MAX_VALIDITY) > 0) {
-				throw new IllegalArgumentException(
-						"Token validity must be between 1 and %d hours.".formatted(MAX_VALIDITY_HOURS));
-			}
 		}
 
 		private static List<String> normalizeNamespaces(List<String> namespaces) {

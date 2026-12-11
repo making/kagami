@@ -252,7 +252,7 @@ public class RepositoryAdminController {
 	}
 
 	private static Duration olderThan(long olderThanHours) {
-		return Durations.hours(olderThanHours, MAX_OLDER_THAN_HOURS, "Older than");
+		return Durations.hours(olderThanHours, Duration.ofHours(MAX_OLDER_THAN_HOURS), "Older than");
 	}
 
 	private static boolean isPartial(HttpServletRequest request) {

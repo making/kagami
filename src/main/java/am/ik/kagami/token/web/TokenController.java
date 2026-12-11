@@ -49,7 +49,7 @@ public class TokenController {
 		try {
 			request = TokenRequest.builder()
 				.issuer(builder.path("").build().toString())
-				.validity(Durations.hours(expiresIn, TokenIssuer.MAX_VALIDITY_HOURS, "expires_in"))
+				.validity(Durations.hours(expiresIn, this.tokenIssuer.maxValidity(), "expires_in"))
 				.repositories(repositories)
 				.scope(scope)
 				.namespaces(namespaces)

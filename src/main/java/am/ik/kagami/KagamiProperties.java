@@ -36,7 +36,8 @@ import org.springframework.util.unit.DataSize;
 public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<String, Repository> repositories,
 		@Nullable Proxy proxy, @DefaultValue Jwt jwt, @DefaultValue Authentication authentication,
 		@DefaultValue Rbac rbac, @DefaultValue SigstoreConfig sigstore, @DefaultValue UpstreamConfig upstream,
-		@DefaultValue MetadataCacheConfig metadataCache, @DefaultValue Publish publish) {
+		@DefaultValue MetadataCacheConfig metadataCache, @DefaultValue Publish publish,
+		@DefaultValue TokenConfig token) {
 
 	public static Builder builder() {
 		return new Builder();
@@ -64,7 +65,14 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 
 		@Nullable private Publish publish;
 
+		@Nullable private TokenConfig token;
+
 		private Builder() {
+		}
+
+		public Builder token(TokenConfig token) {
+			this.token = token;
+			return this;
 		}
 
 		public Builder publish(@Nullable Publish publish) {
@@ -131,7 +139,8 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 					Objects.requireNonNullElseGet(this.metadataCache,
 							() -> new MetadataCacheConfig(Duration.ofMinutes(5), Duration.ofHours(1), 256,
 									DataSize.ofMegabytes(10))),
-					Objects.requireNonNullElseGet(this.publish, Publish::disabled));
+					Objects.requireNonNullElseGet(this.publish, Publish::disabled),
+					Objects.requireNonNullElseGet(this.token, () -> new TokenConfig(Duration.ofDays(3650))));
 		}
 
 	}
@@ -679,6 +688,24 @@ public record KagamiProperties(@DefaultValue Storage storage, @DefaultValue Map<
 				return new Proxy(this.url, this.httpsUrl, this.username, this.password, this.nonProxyHosts);
 			}
 
+		}
+
+	}
+
+	/**
+	 * Token issuance settings.
+	 *
+	 * @param maxValidity the longest token validity accepted; defaults to {@code 3650d}
+	 * (10 years). JWT tokens cannot be revoked, so a deployment that wants a stricter
+	 * upper bound should configure it here
+	 */
+	public record TokenConfig(@DefaultValue("3650d") Duration maxValidity) {
+
+		public TokenConfig {
+			Objects.requireNonNull(maxValidity, "maxValidity is required");
+			if (maxValidity.isZero() || maxValidity.isNegative()) {
+				throw new IllegalArgumentException("maxValidity must be positive");
+			}
 		}
 
 	}

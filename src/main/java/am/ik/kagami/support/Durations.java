@@ -1,6 +1,7 @@
 package am.ik.kagami.support;
 
 import java.time.Duration;
+import java.util.function.Supplier;
 
 /**
  * Converts user-supplied whole-number amounts into {@link Duration}s, rejecting values
@@ -16,55 +17,63 @@ public final class Durations {
 	/**
 	 * Returns a duration of the given number of hours.
 	 * @param hours the requested number of hours
-	 * @param maxHours the largest accepted number of hours
+	 * @param max the largest accepted duration
 	 * @param label the input name used in the rejection message
 	 * @return the duration
-	 * @throws IllegalArgumentException if {@code hours} is outside {@code 1..maxHours}
+	 * @throws IllegalArgumentException if {@code hours} is outside {@code 1..max}
 	 */
-	public static Duration hours(long hours, long maxHours, String label) {
-		requireRange(hours, maxHours, label, "hours");
-		return Duration.ofHours(hours);
+	public static Duration hours(long hours, Duration max, String label) {
+		return requireRange(converted(label, "hours", max, () -> Duration.ofHours(hours)), max, label, "hours");
 	}
 
 	/**
 	 * Returns a duration of the given number of days.
 	 * @param days the requested number of days
-	 * @param maxDays the largest accepted number of days
+	 * @param max the largest accepted duration
 	 * @param label the input name used in the rejection message
 	 * @return the duration
-	 * @throws IllegalArgumentException if {@code days} is outside {@code 1..maxDays}
+	 * @throws IllegalArgumentException if {@code days} is outside {@code 1..max}
 	 */
-	public static Duration days(long days, long maxDays, String label) {
-		requireRange(days, maxDays, label, "days");
-		return Duration.ofDays(days);
+	public static Duration days(long days, Duration max, String label) {
+		return requireRange(converted(label, "days", max, () -> Duration.ofDays(days)), max, label, "days");
 	}
 
 	/**
 	 * Returns a duration of the given number of 30-day months.
 	 * @param months the requested number of months
-	 * @param maxMonths the largest accepted number of months
+	 * @param max the largest accepted duration
 	 * @param label the input name used in the rejection message
 	 * @return the duration
-	 * @throws IllegalArgumentException if {@code months} is outside {@code 1..maxMonths}
+	 * @throws IllegalArgumentException if {@code months} is outside {@code 1..max}
 	 */
-	public static Duration months(long months, long maxMonths, String label) {
-		requireRange(months, maxMonths, label, "months");
+	public static Duration months(long months, Duration max, String label) {
+		return requireRange(converted(label, "months", max, () -> Duration.ofDays(Math.multiplyExact(months, 30))), max,
+				label, "months");
+	}
+
+	private static Duration converted(String label, String unit, Duration max, Supplier<Duration> conversion) {
 		try {
-			return Duration.ofDays(Math.multiplyExact(months, 30));
+			return conversion.get();
 		}
 		catch (ArithmeticException e) {
-			throw new IllegalArgumentException(message(label, maxMonths, "months"), e);
+			throw new IllegalArgumentException(message(label, max, unit), e);
 		}
 	}
 
-	private static void requireRange(long amount, long max, String label, String unit) {
-		if (amount < 1 || amount > max) {
+	private static Duration requireRange(Duration value, Duration max, String label, String unit) {
+		if (value.isZero() || value.isNegative() || value.compareTo(max) > 0) {
 			throw new IllegalArgumentException(message(label, max, unit));
 		}
+		return value;
 	}
 
-	private static String message(String label, long max, String unit) {
-		return "%s must be between 1 and %d %s.".formatted(label, max, unit);
+	private static String message(String label, Duration max, String unit) {
+		long maxInUnit = switch (unit) {
+			case "months" -> max.toDays() / 30;
+			case "days" -> max.toDays();
+			default -> max.toHours();
+		};
+		return "%s must be between 1 and %d %s.".formatted(label, maxInUnit, unit);
 	}
 
 }

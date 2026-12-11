@@ -141,14 +141,14 @@ class GroupRbacSecurityTest {
 	void tokenIssuanceAtTheMaximumValidityIsAllowed() throws Exception {
 		this.mockMvc
 			.perform(post("/token").with(csrf())
-				.param("expires_in", "8760")
+				.param("expires_in", "87600")
 				.param("repositories", "secure")
 				.param("scope", "artifacts:read"))
 			.andExpect(status().isOk());
 	}
 
 	@ParameterizedTest
-	@ValueSource(longs = { 0, -1, 8761, Long.MAX_VALUE })
+	@ValueSource(longs = { 0, -1, 87601, Long.MAX_VALUE })
 	@WithMockUser(username = "test-user", authorities = { "artifacts:read" })
 	void tokenIssuanceOutsideTheValidityRangeIsRejected(long expiresIn) throws Exception {
 		this.mockMvc
@@ -160,7 +160,7 @@ class GroupRbacSecurityTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({ "1, hours", "365, days", "12, months" })
+	@CsvSource({ "1, hours", "3650, days", "121, months" })
 	@WithMockUser(username = "test-user", authorities = { "artifacts:read" })
 	void tokenFormAcceptsDurationsAtTheValidityLimit(long duration, String unit) throws Exception {
 		this.mockMvc
@@ -173,7 +173,7 @@ class GroupRbacSecurityTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({ "0, hours", "-1, days", "366, days", "13, months", "9223372036854775807, days",
+	@CsvSource({ "0, hours", "-1, days", "3651, days", "122, months", "9223372036854775807, days",
 			"9223372036854775807, months" })
 	@WithMockUser(username = "test-user", authorities = { "artifacts:read" })
 	void tokenFormRejectsDurationsOutsideTheValidityLimit(long duration, String unit) throws Exception {

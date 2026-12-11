@@ -408,7 +408,9 @@ Generate a JWT token for accessing private repositories. **This endpoint require
 - Build tool configuration examples (Maven, Gradle Groovy, Gradle Kotlin) with copy buttons
 
 **Parameters (form-urlencoded):**
-- `expires_in` (optional): Token expiration time in hours (default: 3)
+- `expires_in` (optional): Token expiration time in hours (default: 3). The upper bound
+  is `kagami.token.max-validity` (default: 10 years); a request above it is rejected
+  with `400 Bad Request`
 - `repositories` (optional): Comma-separated list of repository IDs to access
 - `scope` (optional): Comma-separated list of scopes (`artifacts:read`, `artifacts:delete`, `artifacts:admin`, `artifacts:publish`)
 - `namespaces` (optional): Comma-separated group ID prefixes this token may publish to.
@@ -439,6 +441,7 @@ The generated JWT token includes:
 
 **Status Codes:**
 - `200 OK`: Token generated successfully
+- `400 Bad Request`: `expires_in` is outside the accepted validity range
 - `401 Unauthorized`: Authentication required
 - `403 Forbidden`: USER role required
 
