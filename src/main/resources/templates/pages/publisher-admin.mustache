@@ -14,6 +14,11 @@
     <p class="page-head-sub">Read-only view of the Maven Central publisher proxy</p>
   </header>
 
+  <div class="page-actions">
+    <button type="button" class="button button-secondary"
+            hx-get="/app/admin/publisher" hx-target="#publisher-status" hx-swap="innerHTML">Refresh</button>
+  </div>
+
   <div id="publisher-status" hx-get="/app/admin/publisher" hx-trigger="load, every 5s" hx-swap="innerHTML">
     {{>fragments/publisher-status}}
   </div>

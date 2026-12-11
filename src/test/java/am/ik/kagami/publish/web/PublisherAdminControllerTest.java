@@ -71,6 +71,7 @@ class PublisherAdminControllerTest {
 			.andExpect(content().string(containsString("Publisher Status")))
 			.andExpect(content().string(containsString("hx-get=\"/app/admin/publisher\"")))
 			.andExpect(content().string(containsString("hx-trigger=\"load, every 5s\"")))
+			.andExpect(content().string(containsString(">Refresh</button>")))
 			.andExpect(content().string(containsString("href=\"/admin\"")))
 			.andExpect(content().string(containsString("Receives uploads")))
 			.andExpect(content().string(containsString("central")))

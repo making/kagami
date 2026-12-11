@@ -371,7 +371,8 @@ the outcome predictable.
 ## Observability
 
 Administrators holding `artifacts:admin` can open the read-only status page at
-`/admin/publisher`. It refreshes every 5 seconds through `/app/admin/publisher` and shows:
+`/admin/publisher`. It refreshes every 5 seconds through `/app/admin/publisher`, and a
+Refresh button reloads it on demand. It shows:
 
 - whether a publisher target is configured and which target receives uploads;
 - queue depth and the age of the oldest queued job;
