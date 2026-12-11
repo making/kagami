@@ -76,6 +76,8 @@ class PublisherAdminControllerTest {
 			.andExpect(content().string(containsString("central")))
 			.andExpect(content().string(containsString("Queue depth")))
 			.andExpect(content().string(containsString("Oldest queued job")))
+			.andExpect(content().string(containsString("SNAPSHOT Passthrough")))
+			.andExpect(content().string(containsString("Accepted uploads")))
 			.andExpect(content().string(containsString("11111111")))
 			.andExpect(content().string(containsString("QUEUED")))
 			.andExpect(content().string(containsString("PUBLISHED")))

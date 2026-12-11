@@ -2,6 +2,7 @@ package am.ik.kagami.publish.web;
 
 import am.ik.kagami.mockserver.MockServer;
 import am.ik.kagami.mockserver.MockServer.Response;
+import am.ik.kagami.publish.SnapshotPassthroughStats;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
@@ -64,9 +65,13 @@ class SnapshotPublisherControllerTest {
 	@Autowired
 	MockMvc mockMvc;
 
+	@Autowired
+	SnapshotPassthroughStats stats;
+
 	@Test
 	void putSnapshotJarIsForwardedWithUpstreamCredentials() throws Exception {
 		CENTRAL.reset();
+		long uploadsBefore = this.stats.uploads();
 		byte[] jar = "jar-content".getBytes(StandardCharsets.UTF_8);
 		String path = UPSTREAM + "/com/example/demo/1.0.0-SNAPSHOT/demo-1.0.0-20260101.120000-1.jar";
 		String expectedBasic = "Basic "
@@ -84,6 +89,8 @@ class SnapshotPublisherControllerTest {
 				.content(jar)
 				.with(csrf()))
 			.andExpect(status().isNoContent());
+		assertThat(this.stats.uploads()).isEqualTo(uploadsBefore + 1);
+		assertThat(this.stats.lastUploadAt()).isNotNull();
 	}
 
 	@Test
@@ -144,11 +151,16 @@ class SnapshotPublisherControllerTest {
 	}
 
 	@Test
-	void getPrefixesMetadataIsPassedThrough() throws Exception {
+	void prefixesMetadataProbeIsAnsweredLocally() throws Exception {
 		CENTRAL.reset();
-		CENTRAL.GET(UPSTREAM + "/.meta/prefixes.txt", request -> new Response(404, "", Map.of()));
+		AtomicInteger calls = new AtomicInteger();
+		CENTRAL.GET(UPSTREAM + "/.meta/prefixes.txt", request -> {
+			calls.incrementAndGet();
+			return new Response(200, "com.example=central", Map.of());
+		});
 
 		this.mockMvc.perform(get("/api/v1/publisher/snapshots/.meta/prefixes.txt")).andExpect(status().isNotFound());
+		assertThat(calls).hasValue(0);
 	}
 
 	@Test

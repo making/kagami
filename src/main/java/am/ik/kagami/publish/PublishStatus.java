@@ -21,12 +21,13 @@ import org.jspecify.annotations.Nullable;
  * @param retries429 the number of {@code 429} responses since startup
  * @param retries503 the number of {@code 503} responses since startup
  * @param rates the adaptive rate of every configured target
+ * @param snapshot the counters of the SNAPSHOT passthrough
  * @param jobs the jobs shown in the table, newest first
  * @param totalJobs the number of all jobs, including the ones not shown
  */
 public record PublishStatus(boolean enabled, List<String> targets, int queueDepth, Duration oldestQueuedAge,
 		Map<PublishState, Long> jobsByState, long retries429, long retries503, Map<String, RateStatus> rates,
-		List<JobRow> jobs, int totalJobs) {
+		SnapshotStatus snapshot, List<JobRow> jobs, int totalJobs) {
 
 	private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyy/M/d HH:mm:ss")
 		.withZone(ZoneId.systemDefault());
@@ -158,6 +159,25 @@ public record PublishStatus(boolean enabled, List<String> targets, int queueDept
 		 */
 		public String updatedAtLabel() {
 			return TIMESTAMP.format(this.updatedAt);
+		}
+
+	}
+
+	/**
+	 * The counters of the SNAPSHOT passthrough, which never creates jobs.
+	 *
+	 * @param uploads accepted {@code PUT} requests since startup
+	 * @param failures {@code PUT} requests that failed upstream since startup
+	 * @param lastUploadAt when the last upload was accepted, or {@code null}
+	 */
+	public record SnapshotStatus(long uploads, long failures, @Nullable Instant lastUploadAt) {
+
+		/**
+		 * The last upload time formatted for display.
+		 * @return the formatted timestamp, or {@code none} when nothing was uploaded
+		 */
+		public String lastUploadAtLabel() {
+			return this.lastUploadAt == null ? "none" : TIMESTAMP.format(this.lastUploadAt);
 		}
 
 	}

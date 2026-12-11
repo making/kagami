@@ -88,6 +88,32 @@
 
 <div class="panel">
   <div class="panel-head">
+    <h2 class="registry-label panel-head-label">SNAPSHOT Passthrough</h2>
+    <span class="registry-label panel-head-meta">streamed, not queued</span>
+  </div>
+  <table class="registry-table">
+    <tbody>
+      <tr>
+        <td class="registry-label text-left">Accepted uploads</td>
+        <td class="row-value text-left">{{snapshot.uploads}}</td>
+      </tr>
+      <tr>
+        <td class="registry-label text-left">Last upload</td>
+        <td class="row-value text-left">{{snapshot.lastUploadAtLabel}}</td>
+      </tr>
+      <tr>
+        <td class="registry-label text-left">Failed upstream uploads</td>
+        <td class="row-value text-left">{{snapshot.failures}}</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="section-head">
+    <div class="alert alert-info" role="status">SNAPSHOT deploys are forwarded to the upstream as they arrive and do not create jobs.</div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
     <h2 class="registry-label panel-head-label">Publish Jobs</h2>
     <span class="registry-label panel-head-meta">{{jobsLabel}}</span>
   </div>

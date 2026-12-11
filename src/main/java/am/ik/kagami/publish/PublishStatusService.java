@@ -31,13 +31,16 @@ public class PublishStatusService {
 
 	private final PublishWorker worker;
 
+	private final SnapshotPassthroughStats snapshotStats;
+
 	private final InstantSource clock;
 
 	public PublishStatusService(KagamiProperties properties, PublishJobStore store, PublishWorker worker,
-			InstantSource clock) {
+			SnapshotPassthroughStats snapshotStats, InstantSource clock) {
 		this.properties = properties;
 		this.store = store;
 		this.worker = worker;
+		this.snapshotStats = snapshotStats;
 		this.clock = clock;
 	}
 
@@ -68,9 +71,11 @@ public class PublishStatusService {
 			.limit(MAX_JOB_ROWS)
 			.map(PublishStatusService::jobRow)
 			.toList();
+		PublishStatus.SnapshotStatus snapshot = new PublishStatus.SnapshotStatus(this.snapshotStats.uploads(),
+				this.snapshotStats.failures(), this.snapshotStats.lastUploadAt());
 		return new PublishStatus(publish.enabled(), List.copyOf(publish.targets().keySet()), this.worker.queueDepth(),
 				oldestQueuedAge, Collections.unmodifiableMap(jobsByState), this.worker.retries429(),
-				this.worker.retries503(), this.worker.rateStatuses(), rows, jobs.size());
+				this.worker.retries503(), this.worker.rateStatuses(), snapshot, rows, jobs.size());
 	}
 
 	private static PublishStatus.JobRow jobRow(PublishJob job) {

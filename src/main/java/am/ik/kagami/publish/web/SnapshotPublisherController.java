@@ -5,6 +5,7 @@ import am.ik.kagami.KagamiProperties.Publish;
 import am.ik.kagami.KagamiProperties.PublishTarget;
 import am.ik.kagami.publish.PublishNamespaces;
 import am.ik.kagami.publish.PublishRejectedException;
+import am.ik.kagami.publish.SnapshotPassthroughStats;
 import am.ik.kagami.publish.SnapshotPath;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -59,10 +60,14 @@ public class SnapshotPublisherController {
 
 	private final KagamiProperties properties;
 
+	private final SnapshotPassthroughStats stats;
+
 	private final RestClient restClient;
 
-	public SnapshotPublisherController(KagamiProperties properties, RestClient.Builder restClientBuilder) {
+	public SnapshotPublisherController(KagamiProperties properties, SnapshotPassthroughStats stats,
+			RestClient.Builder restClientBuilder) {
 		this.properties = properties;
+		this.stats = stats;
 		this.restClient = restClientBuilder.build();
 	}
 
@@ -85,13 +90,14 @@ public class SnapshotPublisherController {
 		}
 		String repositoryPath = decodePath(requestUri);
 		if (PREFIXES_METADATA.equals(repositoryPath)) {
-			// Maven Resolver probes the optional prefixes index; pass it through so that
-			// the
-			// upstream's 404 is returned instead of a validation error.
+			// Maven Resolver probes the optional prefixes index when it reads metadata.
+			// Answer 404 locally: the index only maps group prefixes to repositories,
+			// which a single upstream does not need, and Resolver treats 404 as "absent"
+			// without a warning. Forwarding the probe instead surfaced Central's 403.
 			if (!"GET".equals(request.getMethod()) && !"HEAD".equals(request.getMethod())) {
 				throw new PublishRejectedException(HttpStatus.METHOD_NOT_ALLOWED, "The prefixes index is read-only");
 			}
-			forward(request, response, target, repositoryPath);
+			response.setStatus(HttpStatus.NOT_FOUND.value());
 			return;
 		}
 		SnapshotPath path = SnapshotPath.parse(repositoryPath);
@@ -124,6 +130,9 @@ public class SnapshotPublisherController {
 				});
 			}
 			spec.exchange((upstreamRequest, upstreamResponse) -> {
+				if (method == HttpMethod.PUT) {
+					recordUploadOutcome(upstreamResponse.getStatusCode().value());
+				}
 				response.setStatus(upstreamResponse.getStatusCode().value());
 				copyResponseHeaders(upstreamResponse.getHeaders(), response);
 				try (InputStream body = upstreamResponse.getBody()) {
@@ -135,8 +144,20 @@ public class SnapshotPublisherController {
 			});
 		}
 		catch (ResourceAccessException e) {
+			if (method == HttpMethod.PUT) {
+				this.stats.recordFailure();
+			}
 			throw new PublishRejectedException(HttpStatus.BAD_GATEWAY,
 					"Failed to reach the upstream snapshot repository");
+		}
+	}
+
+	private void recordUploadOutcome(int status) {
+		if (status >= 200 && status < 300) {
+			this.stats.recordUpload();
+		}
+		else {
+			this.stats.recordFailure();
 		}
 	}
 

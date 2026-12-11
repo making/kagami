@@ -193,8 +193,10 @@ forward the upstream body; `HEAD` returns headers only. A network error to the u
 returns `502`.
 
 Maven Resolver probes the optional `/.meta/prefixes.txt` index when it reads metadata.
-That path is passed through for `GET` and `HEAD` instead of being validated as a
-coordinate, so the upstream's `404` is returned rather than a `400`.
+Kagami answers that probe with `404` for `GET` and `HEAD` without calling the upstream.
+The index only maps group prefixes to repositories, which a single upstream does not
+need, and Resolver treats `404` as "absent", so the probe stays silent. Forwarding it
+instead returned the upstream's `403` and logged a warning on every build.
 
 Snapshots are not stored locally. There is no queue, retry or rate limiting for this
 passthrough yet; those apply to the bundle flow only.
@@ -376,11 +378,15 @@ Administrators holding `artifacts:admin` can open the read-only status page at
 - the number of jobs in each state;
 - `429` and `503` counts since startup;
 - the current adaptive rate per target and the wait until the next permit;
+- the SNAPSHOT passthrough counters: accepted uploads, the last upload time and failed
+  upstream uploads;
 - the latest 100 jobs, newest first, with their short id, state, target, GAVs, attempts,
   last error and last update time.
 
-The page only reads the job store, the worker queue and the rate limiters, so it does not
-consume a rate-limit permit or change a job.
+SNAPSHOT deploys never become jobs: the passthrough streams each `PUT` upstream, so only
+the counters above show them. The page only reads the job store, the worker queue, the
+rate limiters and the counters, so it does not consume a rate-limit permit or change a
+job.
 
 A notification or webhook on terminal `FAILED` is not implemented yet.
 
