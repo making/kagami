@@ -1,8 +1,8 @@
-image: ghcr.io/making/kagami@sha256:812d3c69a886dad75dc3cb4ce4106aab6e256e67863b57dced3330776ef8620d
-git_revision: 5d94fe8043e1cd6cddf464c38bd591d75b613a51
+image: ghcr.io/making/kagami@sha256:abf7a7e18aff5f1939b6d001a0be6347aa6da912d514ebc624ff1581bc0c11b9
+git_revision: 407aaf41d8f7c2d5efed5ddf4b04dd42fc98b774
 deployment:
   image:
     repository: ghcr.io/making/kagami
-    digest: sha256:812d3c69a886dad75dc3cb4ce4106aab6e256e67863b57dced3330776ef8620d
+    digest: sha256:abf7a7e18aff5f1939b6d001a0be6347aa6da912d514ebc624ff1581bc0c11b9
   podLabels:
-    github.com/revision: 5d94fe8043e1cd6cddf464c38bd591d75b613a51
+    github.com/revision: 407aaf41d8f7c2d5efed5ddf4b04dd42fc98b774
